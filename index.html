@@ -183,8 +183,6 @@ main{padding:.4rem 1rem 3rem}
 .bookline{font-size:.55rem;color:var(--dim);margin-top:.2rem}
 
 /* edge bar */
-.edgebar{height:4px;background:var(--panel2);position:relative}
-.edgebar i{position:absolute;left:0;top:0;bottom:0;background:linear-gradient(90deg,#1c6b58,var(--under))}
 
 /* live weather-over-the-game readout */
 .wxtrend{margin:.7rem .9rem 0;background:#0f1a24;border:1px solid var(--line);border-radius:9px;
@@ -279,17 +277,26 @@ main{padding:.4rem 1rem 3rem}
 .lt-chip.low{background:var(--under-d);border-color:#1c5a4a;color:var(--under)}
 .lt-chip.high{background:#2a1512;border-color:#4a2318;color:var(--hot)}
 /* live total-over-time trend */
-.ttrend{margin:.55rem .9rem 0;display:flex;align-items:center;justify-content:space-between;gap:.6rem}
-.ttrend .tt-main{display:flex;flex-direction:column;gap:.16rem;min-width:0}
+.ttrend{margin-top:.7rem;padding:.75rem .9rem .2rem;border-top:1px solid var(--line);display:flex;flex-direction:column;gap:.45rem}
+.ttrend .tt-head{display:flex;justify-content:space-between;align-items:baseline;gap:.5rem}
 .ttrend .tl{text-transform:uppercase;letter-spacing:.07em;font-size:.55rem;color:var(--dim)}
-.ttrend .tt-nums{display:flex;align-items:baseline;gap:.3rem;font-family:"Barlow Condensed"}
-.ttrend .tt-nums .from{color:var(--dim);font-size:1rem}
-.ttrend .tt-nums .ar{color:var(--dim);font-size:.85rem}
-.ttrend .tt-nums .to{color:var(--txt);font-size:1.3rem;font-weight:700;line-height:1}
-.ttrend .tt-nums .td{font-size:.85rem;font-weight:700}
-.ttrend .td.up{color:var(--warn)}.ttrend .td.dn{color:var(--under)}
 .ttrend .tt-time{font-size:.56rem;color:var(--dim)}
-.ttrend .spark{width:88px;height:28px;flex-shrink:0;overflow:visible}
+.tt-leg{display:flex;flex-wrap:wrap;gap:.75rem;font-size:.62rem;color:var(--mid)}
+.tt-leg span{display:inline-flex;align-items:center;gap:.3rem}
+.tt-leg .m{color:var(--under)}
+.tt-leg i{display:inline-block;width:16px;height:0;border-top:2px solid var(--mid)}
+.tt-leg i.k-model{border-top:2px dashed var(--under)}
+.tt-leg i.k-band{width:12px;height:10px;border:none;border-radius:2px;background:rgba(45,212,167,.22)}
+.lc{width:100%;height:auto;display:block;overflow:visible}
+.lc-grid{stroke:var(--line)}
+.lc-ax{font:9px Inter,sans-serif;fill:var(--dim)}
+.lc-book{fill:none;stroke:var(--mid);stroke-width:2;stroke-linejoin:round}
+.lc-model{fill:none;stroke:var(--under);stroke-width:2;stroke-dasharray:5 4}
+.lc-band{fill:var(--under);fill-opacity:.14}
+.lc-dot-b{fill:var(--txt)} .lc-dot-m{fill:var(--under)}
+.lc-val{font:700 15px "Barlow Condensed",sans-serif;fill:var(--txt)} .lc-val.m{fill:var(--under)}
+.lc-edge{font:600 10px Inter,sans-serif;fill:var(--under)}
+.tt-cap{font-size:.7rem;line-height:1.5;color:#c4cee0}
 /* Why-panel line-move log */
 .movelog{margin-top:.25rem}
 .mvrow{display:flex;align-items:baseline;gap:.6rem;padding:.22rem 0;border-bottom:1px solid var(--line)}
@@ -1357,41 +1364,121 @@ function captureCloseLines(games){
 // per-game total history in the browser (builds a real trend while you watch)
 const histKey = id => 'uc_h_'+id;
 function getHist(id){ try{ return JSON.parse(localStorage.getItem(histKey(id))||'[]'); }catch(e){ return []; } }
+// The model's number at this moment: the book line minus the weather penalty.
+// Pregame outdoor games with a weather edge only (it isn't a live in-game number).
+function modelNumber(g){
+  const w = g.weather;
+  if(g.roof!=='open' || !w || w.unknown || w.indoorNeutral || (g.live && g.live.state!=='pre')) return null;
+  const e = computeEdge({...g, mode:MODE});
+  return (e.hasLine && e.penalty>0 && Number.isFinite(e.adjusted)) ? e.adjusted : null;
+}
 function recordTotal(g){
   const v = (MODE==='live' ? (g.liveTotal ?? g.marketTotal) : g.marketTotal);
   if(v==null || isNaN(v)) return;
+  const m = modelNumber(g);
   const h = getHist(g.id), last = h[h.length-1], now = Date.now();
-  if(!last || last.v!==+v || now-last.t > 5*60000) h.push({t:now, v:+v});   // on change, or a 5-min heartbeat
+  if(!last || last.v!==+v || (last.m ?? null)!==m || now-last.t > 5*60000){   // on change, or a 5-min heartbeat
+    const p = {t:now, v:+v}; if(m!=null) p.m = m; h.push(p); }
   while(h.length>240) h.shift();
   try{ localStorage.setItem(histKey(g.id), JSON.stringify(h)); }catch(e){}
-}
-function sparkline(h){
-  if(!h || h.length<2) return '';
-  const vs=h.map(p=>p.v), min=Math.min(...vs), max=Math.max(...vs), span=(max-min)||1, n=h.length, w=92, ht=26;
-  const pts=h.map((p,i)=>`${(i/(n-1)*(w-4)+2).toFixed(1)},${(ht-3-((p.v-min)/span)*(ht-6)).toFixed(1)}`).join(' ');
-  const up=vs[n-1]>vs[0], col=up?'var(--warn)':vs[n-1]<vs[0]?'var(--under)':'var(--mid)';
-  const lx=(w-2), ly=ht-3-((vs[n-1]-min)/span)*(ht-6);
-  return `<svg class="spark" viewBox="0 0 ${w} ${ht}" preserveAspectRatio="none">
-    <polyline points="${pts}" fill="none" stroke="${col}" stroke-width="1.6" stroke-linejoin="round"/>
-    <circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="2" fill="${col}"/></svg>`;
 }
 function fmtMove(ts){
   try{ return new Date(ts).toLocaleString('en-US',
     {weekday:'short',hour:'numeric',minute:'2-digit',timeZone:'America/New_York'}); }
   catch(e){ return ''; }
 }
+// Book line over time (grey step line) with the model's number (dashed green)
+// and the weather edge shaded between them. The model's number is the line
+// minus the weather, so the edge follows the line rather than being a fixed target.
+function lineChart(g, h){
+  const W=330, H=140, L=30, R=282, T=12, B=118;
+  const final = g.live && g.live.state==='post';
+  const pts = h.map(p=>({t:p.t, v:p.v, m:(p.m ?? null)}));
+  const last = pts[pts.length-1];
+  if(!final && Date.now()-last.t > 60e3) pts.push({t:Date.now(), v:last.v, m:last.m});   // hold the last level to now
+  const t0=pts[0].t, t1=Math.max(pts[pts.length-1].t, t0+1);
+  const vals = pts.flatMap(p=>p.m!=null ? [p.v, p.m] : [p.v]);
+  let lo=Math.floor(Math.min(...vals)-0.5), hi=Math.ceil(Math.max(...vals)+0.5);
+  while(hi-lo<3){ lo--; hi++; }
+  const x = t => L+(t-t0)/(t1-t0)*(R-L), y = v => T+(hi-v)/(hi-lo)*(B-T);
+  const f = n => n.toFixed(1);
+  const step = key => { const out=[]; let run=[];
+    pts.forEach((p,i)=>{ const v=p[key];
+      if(v==null){ if(run.length) out.push(run); run=[]; return; }
+      if(run.length){ const prev=run[run.length-1]; run.push([x(p.t), prev[1]]); }
+      run.push([x(p.t), y(v)]); });
+    if(run.length) out.push(run); return out; };
+  const book = step('v')[0] || [];
+  const model = step('m');
+  // band: book over the stretch where the model exists, back along the model line
+  const bands = model.map(run=>{ const xs0=run[0][0], xs1=run[run.length-1][0];
+    const top = [];
+    pts.forEach((p,i)=>{ const px=x(p.t); if(px<xs0-0.01 || px>xs1+0.01) return;
+      if(top.length) top.push([px, top[top.length-1][1]]); top.push([px, y(p.v)]); });
+    return top.concat(run.slice().reverse()); });
+  const pl = arr => arr.map(([a,b])=>`${f(a)},${f(b)}`).join(' ');
+  const tickStep = hi-lo>8 ? 4 : hi-lo>4 ? 2 : 1;
+  let grid='';
+  for(let v=Math.ceil(lo/tickStep)*tickStep; v<=hi; v+=tickStep){
+    grid += `<line x1="${L}" y1="${f(y(v))}" x2="${R}" y2="${f(y(v))}" class="lc-grid"/>
+      <text x="${L-6}" y="${f(y(v)+3)}" text-anchor="end" class="lc-ax">${v}</text>`; }
+  // x labels: weekdays at ET midnights over a long span, else clock times
+  let xl='';
+  const wd = t => new Date(t).toLocaleDateString('en-US',{weekday:'short',timeZone:'America/New_York'});
+  if(t1-t0 > 30*3600e3){
+    xl += `<text x="${L}" y="134" class="lc-ax">${wd(t0)}</text>`;
+    // a label at each ET midnight: step hourly and mark where the ET weekday changes
+    let prev = wd(t0);
+    for(let k=Math.ceil(t0/3600e3)*3600e3; k<t1; k+=3600e3){ const d=wd(k); if(d===prev) continue; prev=d;
+      const px=x(k); if(px-L<26 || R-px<26) continue;
+      xl += `<text x="${f(px)}" y="134" text-anchor="middle" class="lc-ax">${d}</text>`; }
+  } else {
+    const hr = t => new Date(t).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/New_York'});
+    xl += `<text x="${L}" y="134" class="lc-ax">${hr(t0)}</text>`;
+    if(t1-t0 > 2*3600e3) xl += `<text x="${f((L+R)/2)}" y="134" text-anchor="middle" class="lc-ax">${hr((t0+t1)/2)}</text>`;
+  }
+  xl += `<text x="${R}" y="134" text-anchor="middle" class="lc-ax">${final?'final':'now'}</text>`;
+  const end = pts[pts.length-1], yv=y(end.v), ym=end.m!=null?y(end.m):null;
+  const ymLab = ym!=null && ym-yv<16 ? yv+16 : ym;
+  // label the edge inside the widest stretch where both lines hold level, if it has room
+  let edgeLab='', best=null;
+  for(let i=0; i<pts.length-1; i++){ const p=pts[i];
+    if(p.m==null) continue;
+    const w=x(pts[i+1].t)-x(p.t), gh=y(p.m)-y(p.v);
+    if(w>=60 && gh>=12 && (!best || w>best.w)) best={w, x:(x(p.t)+x(pts[i+1].t))/2, y:(y(p.v)+y(p.m))/2+3, gap:+(p.v-p.m).toFixed(1)}; }
+  if(best) edgeLab=`<text x="${f(best.x)}" y="${f(best.y)}" text-anchor="middle" class="lc-edge">${best.gap} edge</text>`;
+  const aria = `Book line ${pts[0].v} to ${end.v}` + (end.m!=null ? `; our number ${end.m}, ${(+(end.v-end.m).toFixed(1))} below it` : '');
+  return `<svg class="lc" viewBox="0 0 ${W} ${H}" role="img" aria-label="${aria}">
+    ${grid}
+    ${bands.map(b=>`<polygon points="${pl(b)}" class="lc-band"/>`).join('')}
+    <polyline points="${pl(book)}" class="lc-book"/>
+    ${model.map(run=>`<polyline points="${pl(run)}" class="lc-model"/>`).join('')}
+    <circle cx="${f(x(end.t))}" cy="${f(yv)}" r="3" class="lc-dot-b"/>
+    ${ym!=null?`<circle cx="${f(x(end.t))}" cy="${f(ym)}" r="3" class="lc-dot-m"/>`:''}
+    <text x="${R+8}" y="${f(yv+4)}" class="lc-val">${end.v}</text>
+    ${ym!=null?`<text x="${R+8}" y="${f(ymLab+4)}" class="lc-val m">${end.m}</text>`:''}
+    ${edgeLab}${xl}
+  </svg>`;
+}
+// When the book's number last actually changed (heartbeat points don't count).
+function lastMove(h){
+  for(let i=h.length-1; i>0; i--) if(h[i].v!==h[i-1].v) return `last move ${fmtMove(h[i].t)} ET`;
+  return `no move since ${fmtMove(h[0].t)} ET`;
+}
 function totalTrend(g){
   if(MODE!=='live') return '';
   const h=getHist(g.id); if(!h || h.length<2) return '';
   const open=h[0].v, now=h[h.length-1].v, d=+(now-open).toFixed(1);
-  const arrow = d>0?'▲':d<0?'▼':'';
+  const hasModel = h.some(p=>p.m!=null);
+  const moved = d ? `The book has moved ${d>0?'+':'−'}${Math.abs(d)} since we first saw it.` : `The book hasn't moved since we first saw it.`;
+  const cap = hasModel ? `${moved} Our number sits below it by the weather's worth, so the edge follows the line.` : moved;
   return `<div class="ttrend">
-    <div class="tt-main">
-      <span class="tl">Total line</span>
-      <span class="tt-nums"><span class="from">${open}</span><span class="ar">→</span><b class="to">${now}</b>${d?`<span class="td ${d>0?'up':'dn'}">${arrow} ${d>0?'+':''}${d}</span>`:''}</span>
-      <span class="tt-time">last move ${fmtMove(h[h.length-1].t)} ET</span>
-    </div>
-    ${sparkline(h)}
+    <div class="tt-head"><span class="tl">${hasModel?'Total line vs. our number':'Total line'}</span>
+      <span class="tt-time">${lastMove(h)}</span></div>
+    <div class="tt-leg"><span><i class="k-book"></i>Book line${g.book?` (${g.book})`:''}</span>
+      ${hasModel?`<span class="m"><i class="k-model"></i>Our number</span><span class="m"><i class="k-band"></i>Weather edge</span>`:''}</div>
+    ${lineChart(g, h)}
+    <div class="tt-cap">${cap}</div>
   </div>`;
 }
 // Timestamped log of every line move we recorded, newest first (for the Why panel).
@@ -1824,7 +1911,6 @@ function edgeCol(g){
 function gameCard(g){
   const e=g.e;
   const cls = e.lean==='under' ? (e.penalty>=2.5?'game lean strong':'game lean') : 'game';
-  const barPct = Math.min(e.penalty/5*100,100);
   return `<div class="${cls}">
     <div class="g-top">
       <div class="g-main">
@@ -1839,7 +1925,6 @@ function gameCard(g){
       </div>
       ${edgeCol(g)}
     </div>
-    <div class="edgebar"><i style="width:${barPct}%"></i></div>
     ${liveTrendStrip(g)}
     ${liveCallStrip(g)}
     ${liveWxTrend(g)}

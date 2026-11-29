@@ -41,8 +41,10 @@ Toggle **🔴 Live** and the board updates itself:
   re-sync immediately whenever the page regains focus or is restored from cache.
 - **Lines** refresh from your book (throttled to ~45 s) when a key is set;
   otherwise from ESPN's consensus total.
-- **Total-over-time** sparkline builds a live trend as the number moves, with a
-  timestamped move log in each game's **Why** panel.
+- **Total line vs. our number**: a chart on each card shows the book's line over time
+  (grey) with the model's number, the line minus the weather penalty, as a dashed green line
+  and the weather edge shaded between them. The edge follows the line; it isn't a fixed target.
+  A timestamped move log is in each game's **Why** panel.
 - **Live trend + one tested call.** Combined yards-per-play is shown all game as a trend
   (slow / normal / fast). It makes a call only at the **end of Q3 with YPP < 4.5**. That's the
   only rule that beat **real in-play totals** (Odds API archive): 61% (71–45) across 2023–25.
