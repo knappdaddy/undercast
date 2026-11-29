@@ -1,6 +1,6 @@
 {
  "season": 2026,
- "updated": "2026-11-28T18:28:50.421Z",
+ "updated": "2026-11-29T18:52:06.400Z",
  "method": "Kickoff-hour forecast (Open-Meteo forecast archive, NOAA NBM first) run through the app model; graded vs the pregame total (ESPN; nflverse closing total as an NFL fallback). Penalty >= 1.5 = UNDER call, >= 2.5 = strong. Complete weeks are frozen.",
  "leagues": {
   "nfl": {
@@ -708,13 +708,68 @@
      ]
     },
     "13": {
-     "complete": false,
+     "complete": true,
      "mid": "2026-11-28T19:00:00.000Z",
-     "games": 16,
-     "outdoor": 15,
-     "graded": 15,
+     "games": 69,
+     "outdoor": 66,
+     "graded": 66,
      "noWx": 0,
-     "calls": []
+     "calls": [
+      {
+       "id": "401861969",
+       "away": "CONN",
+       "home": "WYO",
+       "kick": "2026-11-28T17:00Z",
+       "venue": "War Memorial Stadium",
+       "line": 44.5,
+       "final": 27,
+       "pen": 2.1,
+       "strong": false,
+       "driver": "wind",
+       "wind": 23,
+       "tempF": 38,
+       "precip": "moderate snow",
+       "src": "forecast · NOAA NBM",
+       "lineSrc": "espn",
+       "result": "W"
+      },
+      {
+       "id": "401860926",
+       "away": "BOIS",
+       "home": "CSU",
+       "kick": "2026-11-28T23:00Z",
+       "venue": "Canvas Stadium",
+       "line": 77.5,
+       "final": 77,
+       "pen": 1.8,
+       "strong": false,
+       "driver": "wind",
+       "wind": 25,
+       "tempF": 42,
+       "precip": "dry",
+       "src": "forecast · NOAA NBM",
+       "lineSrc": "espn",
+       "result": "W"
+      },
+      {
+       "id": "401856875",
+       "away": "UCF",
+       "home": "COLO",
+       "kick": "2026-11-28T19:00Z",
+       "venue": "Folsom Field",
+       "line": 45.5,
+       "final": 75,
+       "pen": 1.77,
+       "strong": false,
+       "driver": "wind",
+       "wind": 18,
+       "tempF": 51,
+       "precip": "light rain",
+       "src": "forecast · NOAA NBM",
+       "lineSrc": "espn",
+       "result": "L"
+      }
+     ]
     }
    }
   }
