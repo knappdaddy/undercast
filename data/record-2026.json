@@ -1,6 +1,6 @@
 {
  "season": 2026,
- "updated": "2026-11-29T18:52:06.400Z",
+ "updated": "2026-11-30T23:41:52.135Z",
  "method": "Kickoff-hour forecast (Open-Meteo forecast archive, NOAA NBM first) run through the app model; graded vs the pregame total (ESPN; nflverse closing total as an NFL fallback). Penalty >= 1.5 = UNDER call, >= 2.5 = strong. Complete weeks are frozen.",
  "leagues": {
   "nfl": {
@@ -292,9 +292,9 @@
     "12": {
      "complete": false,
      "mid": "2026-11-29T18:00:00.000Z",
-     "games": 5,
-     "outdoor": 2,
-     "graded": 2,
+     "games": 15,
+     "outdoor": 7,
+     "graded": 7,
      "noWx": 0,
      "calls": [
       {
@@ -329,6 +329,24 @@
        "wind": 17,
        "tempF": 40,
        "precip": "light rain",
+       "src": "forecast · NOAA NBM",
+       "lineSrc": "espn",
+       "result": "W"
+      },
+      {
+       "id": "401873087",
+       "away": "NO",
+       "home": "CIN",
+       "kick": "2026-11-29T18:00Z",
+       "venue": "Paycor Stadium",
+       "line": 47.5,
+       "final": 28,
+       "pen": 1.8,
+       "strong": false,
+       "driver": "precip",
+       "wind": 9,
+       "tempF": 49,
+       "precip": "moderate rain",
        "src": "forecast · NOAA NBM",
        "lineSrc": "espn",
        "result": "W"
@@ -770,6 +788,15 @@
        "result": "L"
       }
      ]
+    },
+    "14": {
+     "complete": false,
+     "mid": "2026-12-05T17:00:00.000Z",
+     "games": 0,
+     "outdoor": 0,
+     "graded": 0,
+     "noWx": 0,
+     "calls": []
     }
    }
   }
