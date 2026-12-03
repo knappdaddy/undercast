@@ -1,6 +1,6 @@
 {
  "season": 2026,
- "updated": "2026-12-02T08:15:47.860Z",
+ "updated": "2026-12-03T12:52:57.513Z",
  "method": "Kickoff-hour forecast (Open-Meteo forecast archive, NOAA NBM first) run through the app model; graded vs the pregame total (ESPN; nflverse closing total as an NFL fallback). Penalty >= 1.5 = UNDER call, >= 2.5 = strong. Complete weeks are frozen.",
  "leagues": {
   "nfl": {
