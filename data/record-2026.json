@@ -1,6 +1,6 @@
 {
  "season": 2026,
- "updated": "2026-12-06T18:53:02.824Z",
+ "updated": "2026-12-08T00:02:31.434Z",
  "method": "Kickoff-hour forecast (Open-Meteo forecast archive, NOAA NBM first) run through the app model; graded vs the pregame total (ESPN; nflverse closing total as an NFL fallback). Penalty >= 1.5 = UNDER call, >= 2.5 = strong. Complete weeks are frozen.",
  "leagues": {
   "nfl": {
@@ -356,11 +356,84 @@
     "13": {
      "complete": false,
      "mid": "2026-12-06T18:00:00.000Z",
-     "games": 1,
-     "outdoor": 0,
-     "graded": 0,
+     "games": 13,
+     "outdoor": 8,
+     "graded": 8,
      "noWx": 0,
-     "calls": []
+     "calls": [
+      {
+       "id": "401873107",
+       "away": "HOU",
+       "home": "PIT",
+       "kick": "2026-12-07T01:20Z",
+       "venue": "Acrisure Stadium",
+       "line": 36.5,
+       "final": 23,
+       "pen": 2.83,
+       "strong": true,
+       "driver": "precip",
+       "wind": 16,
+       "tempF": 58,
+       "precip": "moderate rain",
+       "src": "forecast · NOAA NBM",
+       "lineSrc": "espn",
+       "result": "W"
+      },
+      {
+       "id": "401873102",
+       "away": "WSH",
+       "home": "TEN",
+       "kick": "2026-12-06T18:00Z",
+       "venue": "Nissan Stadium",
+       "line": 41.5,
+       "final": 47,
+       "pen": 2.59,
+       "strong": true,
+       "driver": "precip",
+       "wind": 17,
+       "tempF": 70,
+       "precip": "moderate rain",
+       "src": "forecast · NOAA NBM",
+       "lineSrc": "espn",
+       "result": "L"
+      },
+      {
+       "id": "401873100",
+       "away": "JAX",
+       "home": "CHI",
+       "kick": "2026-12-06T18:00Z",
+       "venue": "Soldier Field",
+       "line": 42.5,
+       "final": 36,
+       "pen": 1.73,
+       "strong": false,
+       "driver": "precip",
+       "wind": 9,
+       "tempF": 52,
+       "precip": "moderate rain",
+       "src": "forecast · NOAA NBM",
+       "lineSrc": "espn",
+       "result": "W"
+      },
+      {
+       "id": "401873097",
+       "away": "CIN",
+       "home": "CLE",
+       "kick": "2026-12-06T18:00Z",
+       "venue": "Huntington Bank Field",
+       "line": 39.5,
+       "final": 37,
+       "pen": 1.67,
+       "strong": false,
+       "driver": "wind",
+       "wind": 16,
+       "tempF": 61,
+       "precip": "light rain",
+       "src": "forecast · NOAA NBM",
+       "lineSrc": "espn",
+       "result": "W"
+      }
+     ]
     }
    }
   },
@@ -804,6 +877,15 @@
      "games": 10,
      "outdoor": 5,
      "graded": 5,
+     "noWx": 0,
+     "calls": []
+    },
+    "15": {
+     "complete": false,
+     "mid": "2026-12-12T20:00:00.000Z",
+     "games": 0,
+     "outdoor": 0,
+     "graded": 0,
      "noWx": 0,
      "calls": []
     }
