@@ -154,6 +154,9 @@ main{padding:.4rem 1rem 3rem}
 .chip.snow.act{background:#1c2434;border-color:#33415c;color:#cfe0ff}
 .chip.indoor{background:var(--panel2);color:var(--dim)}
 .wx.tap{cursor:pointer}
+.sharebtn{width:100%;margin:0 0 .8rem;padding:.7rem;border-radius:11px;border:1px solid #1c5a4a;background:#0f1f1c;
+  color:var(--under);font:700 .8rem Inter,sans-serif;cursor:pointer}
+.share-img{display:block;width:100%;max-height:62vh;object-fit:contain;border-radius:12px;border:1px solid var(--line2);margin-bottom:.8rem}
 .chip.hr{background:transparent;border-color:var(--line2);color:var(--acc)}
 .hw-head,.hw-row{display:grid;grid-template-columns:1.6fr .6fr .8fr 1.5fr 1.2fr;align-items:center;gap:.3rem;
   padding:.42rem .3rem;font-size:.8rem}
@@ -497,6 +500,7 @@ main{padding:.4rem 1rem 3rem}
           <option value="time">Sort: Kickoff</option>
         </select>
       </div>
+      <button class="sharebtn" id="shareBtn" hidden onclick="openShare()">Share today's unders</button>
       <div id="trackRec"></div>
       <div id="gameList"></div>
       <div class="disc">
@@ -682,6 +686,20 @@ main{padding:.4rem 1rem 3rem}
   <div class="foot">
     UnderCast · Weather-adjusted NFL totals model<br>
     Model estimates for entertainment · Not affiliated with any sportsbook · 21+ · 1-800-GAMBLER
+  </div>
+</div>
+
+<!-- SHARE SHEET -->
+<div class="modal" id="shareModal" onclick="if(event.target===this)closeShare()">
+  <div class="sheet">
+    <h3>Share the day's unders</h3>
+    <p class="sh-sub" id="shareSub">Building the image…</p>
+    <img id="shareImg" class="share-img" alt="The day's weather unders" hidden>
+    <div class="sheet-btns">
+      <button class="btn-clear" onclick="closeShare()">Close</button>
+      <button class="btn-clear" id="shareSave" onclick="saveShare()">Save image</button>
+      <button class="btn-save" id="shareGo" onclick="sendShare()" hidden>Share</button>
+    </div>
   </div>
 </div>
 
@@ -1728,8 +1746,143 @@ function openWx(id){
     <div class="sheet-btns"><button class="btn-clear" onclick="closeWx()">Close</button></div>`;
   document.getElementById('wxModal').classList.add('open');
 }
+/* ---------- SHARE: the day's weather unders as one image ---------- */
+const SHARE_MAX = 6;
+const etDay = t => new Date(t).toLocaleDateString('en-CA',{timeZone:'America/New_York'});
+// Upcoming weather unders for today (ET), or for the next day that has some.
+function shareSlate(){
+  const all = evaluated().filter(g=>g.e.lean==='under' && (!g.live || g.live.state==='pre'));
+  if(!all.length) return { games:[], label:'' };
+  const dayOf = g => g.kickISO ? etDay(g.kickISO) : 'sample';
+  const days = [...new Set(all.map(dayOf))].sort(), today = etDay(Date.now());
+  const day = days.includes(today) ? today : days[0];
+  const games = all.filter(g=>dayOf(g)===day).sort((a,b)=>b.e.penalty-a.e.penalty);
+  const first = games.find(g=>g.kickISO);
+  const label = !first ? 'Sample slate'
+    : new Date(first.kickISO).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',timeZone:'America/New_York'});
+  return { games, label, today: day===today };
+}
+function updateShareBtn(){
+  const b=document.getElementById('shareBtn'); if(!b) return;
+  const {games, today} = shareSlate();
+  b.hidden = !games.length;
+  if(games.length) b.textContent = `Share ${today?"today's":'the next'} ${games.length} weather under${games.length===1?'':'s'} ↗`;
+}
+// The two biggest weather factors, short enough to fit next to the sparkline.
+function shareDrivers(g){
+  const w=g.weather||{}, c=g.e.comps||{};
+  const lab = { precip:`${w.precipIntensity} ${w.precipType}`, wind:`${w.windMph} mph wind`,
+    cold:`feels ${g.e.feelsF}°`, heat:`${w.tempF}°F heat` };
+  return Object.entries(c).filter(([,v])=>v>0).sort((x,y)=>y[1]-x[1]).slice(0,2).map(([k])=>lab[k]).join(' · ');
+}
+function fitText(ctx, t, max){ if(ctx.measureText(t).width<=max) return t;
+  while(t.length>1 && ctx.measureText(t+'…').width>max) t=t.slice(0,-1); return t+'…'; }
+function drawSpark(ctx, g, x, y, w, h){
+  let pts = getHist(g.id).map(p=>({v:p.v, m:p.m ?? null}));
+  const cur = g.e.market;
+  if(pts.length<2) pts = [{v:cur, m:g.e.adjusted},{v:cur, m:g.e.adjusted}];
+  const vals = pts.flatMap(p=>p.m!=null?[p.v,p.m]:[p.v]);
+  let lo=Math.min(...vals), hi=Math.max(...vals); if(hi-lo<2){ const mid=(hi+lo)/2; lo=mid-1; hi=mid+1; }
+  const X=i=>x+i/(pts.length-1)*w, Y=v=>y+4+(hi-v)/(hi-lo)*(h-8);
+  const line=(key, color, dash)=>{ ctx.beginPath(); let on=false;
+    pts.forEach((p,i)=>{ const v=p[key]; if(v==null){ on=false; return; }
+      if(!on){ ctx.moveTo(X(i),Y(v)); on=true; } else { ctx.lineTo(X(i),Y(pts[i-1][key]??v)); ctx.lineTo(X(i),Y(v)); } });
+    ctx.setLineDash(dash); ctx.strokeStyle=color; ctx.lineWidth=4; ctx.lineJoin='round'; ctx.stroke(); ctx.setLineDash([]); };
+  line('v', '#9aa7bf', []);
+  if(pts.some(p=>p.m!=null)) line('m', '#2dd4a7', [10,8]);
+  const e=pts[pts.length-1];
+  ctx.fillStyle='#eef2f9'; ctx.beginPath(); ctx.arc(X(pts.length-1), Y(e.v), 6, 0, 7); ctx.fill();
+}
+async function buildShareImage(){
+  const {games, label} = shareSlate();
+  const show = games.slice(0, SHARE_MAX), more = games.length-show.length;
+  const W=1080, PAD=48, HEAD=230, ROW=176, GAP=16, FOOT=more?190:150;
+  const H = HEAD + show.length*(ROW+GAP) + FOOT;
+  try{ await Promise.all(['700 56px "Barlow Condensed"','600 30px "Barlow Condensed"','500 26px Inter','600 26px Inter']
+    .map(f=>document.fonts.load(f))); }catch(e){}
+  const cv=document.createElement('canvas'); cv.width=W; cv.height=H;
+  const ctx=cv.getContext('2d');
+  ctx.fillStyle='#0a0e17'; ctx.fillRect(0,0,W,H);
+  const rr=(x,y,w,h,r)=>{ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+    ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); };
+  const BC='"Barlow Condensed", "Arial Narrow", sans-serif', IN='Inter, system-ui, sans-serif';
+  // header
+  ctx.textBaseline='alphabetic';
+  ctx.fillStyle='#2dd4a7'; ctx.font=`700 30px ${BC}`; ctx.fillText('UNDERCAST', PAD, 72);
+  ctx.fillStyle='#eef2f9'; ctx.font=`700 64px ${BC}`; ctx.fillText(`Weather unders · ${label}`, PAD, 140);
+  ctx.fillStyle='#8592ab'; ctx.font=`500 26px ${IN}`;
+  ctx.fillText(`${LEAGUE==='cfb'?'College':'NFL'} · ${games.length} game${games.length===1?'':'s'} · biggest weather edge first`, PAD, 184);
+  // column heads
+  const SX=560, SW=210, BX=868, OX=992;
+  ctx.font=`600 20px ${IN}`; ctx.fillStyle='#8592ab'; ctx.textAlign='center';
+  ctx.fillText('LINE HISTORY', SX+SW/2, HEAD-12); ctx.fillText('BOOK', BX, HEAD-12);
+  ctx.fillStyle='#2dd4a7'; ctx.fillText('OURS', OX, HEAD-12); ctx.textAlign='left';
+  show.forEach((g,i)=>{
+    const y = HEAD + i*(ROW+GAP), strong = g.e.penalty>=2.5;
+    rr(PAD-16, y, W-2*(PAD-16), ROW, 24); ctx.fillStyle='#111725'; ctx.fill();
+    ctx.lineWidth=2; ctx.strokeStyle= strong ? '#1c6b58' : '#212a3d'; ctx.stroke();
+    const tx=PAD+12;
+    ctx.fillStyle='#eef2f9'; ctx.font=`700 54px ${BC}`;
+    const match = `${g.awayAb} @ ${g.homeAb}`; ctx.fillText(match, tx, y+66);
+    if(strong){ const mw=ctx.measureText(match).width; ctx.font=`700 20px ${IN}`;
+      const bw=ctx.measureText('STRONG').width+20; rr(tx+mw+16, y+34, bw, 34, 8); ctx.fillStyle='#0f3d33'; ctx.fill();
+      ctx.fillStyle='#2dd4a7'; ctx.fillText('STRONG', tx+mw+26, y+58); }
+    ctx.fillStyle='#8592ab'; ctx.font=`500 26px ${IN}`;
+    const when = (g.kick||'').replace(/^\w+ /,'');
+    ctx.fillText(fitText(ctx, `${when} · ${g.venue||g.city||''}`, SX-tx-24), tx, y+108);
+    ctx.fillStyle='#7fb3ff'; ctx.font=`600 26px ${IN}`;
+    const pen = `−${g.e.penalty.toFixed(1)}`; ctx.fillText(pen, tx, y+148);   // the penalty always shows
+    const pw = ctx.measureText(pen+'  ').width; ctx.font=`500 26px ${IN}`;
+    ctx.fillText(fitText(ctx, shareDrivers(g), SX-tx-24-pw), tx+pw, y+148);
+    drawSpark(ctx, g, SX, y+48, SW, 84);
+    ctx.textAlign='center';
+    ctx.fillStyle='#eef2f9'; ctx.font=`700 56px ${BC}`; ctx.fillText(String(g.e.market), BX, y+108);
+    ctx.fillStyle='#2dd4a7'; ctx.fillText(String(g.e.adjusted), OX, y+108);
+    ctx.fillStyle='#8592ab'; ctx.font=`500 20px ${IN}`; ctx.fillText(fitText(ctx, g.book||'', 120), BX, y+142);
+    ctx.fillStyle='#2dd4a7'; ctx.fillText('▼ UNDER', OX, y+142);
+    ctx.textAlign='left';
+  });
+  let fy = HEAD + show.length*(ROW+GAP) + 40;
+  ctx.font=`500 24px ${IN}`;
+  if(more){ ctx.fillStyle='#9aa7bf'; ctx.fillText(`+ ${more} more in the app`, PAD, fy); fy+=44; }
+  ctx.fillStyle='#8592ab';
+  ctx.fillText('Our number = book total minus the weather penalty at kickoff (wind, rain, cold, heat).', PAD, fy);
+  ctx.fillText('Grey line = the book total over time · dashed green = our number.', PAD, fy+36);
+  ctx.fillStyle='#697590'; ctx.font=`500 22px ${IN}`;
+  ctx.fillText('knappdaddy.github.io/undercast · For entertainment only · 21+', PAD, fy+76);
+  return await new Promise(res=>cv.toBlob(res, 'image/png'));
+}
+let SHARE_BLOB=null, SHARE_URL=null;
+async function openShare(){
+  const m=document.getElementById('shareModal'), img=document.getElementById('shareImg');
+  document.getElementById('shareSub').textContent='Building the image…'; img.hidden=true;
+  document.getElementById('shareGo').hidden=true; m.classList.add('open');
+  try{
+    SHARE_BLOB = await buildShareImage();
+    if(SHARE_URL) URL.revokeObjectURL(SHARE_URL);
+    SHARE_URL = URL.createObjectURL(SHARE_BLOB); img.src=SHARE_URL; img.hidden=false;
+    const f = new File([SHARE_BLOB], 'undercast-unders.png', {type:'image/png'});
+    const canShare = !!(navigator.canShare && navigator.canShare({files:[f]}));
+    document.getElementById('shareGo').hidden = !canShare;
+    document.getElementById('shareSub').textContent = canShare
+      ? 'Tap Share to send it, or Save image to keep a copy.'
+      : 'Save the image, or press and hold it to copy.';
+  }catch(e){ document.getElementById('shareSub').textContent='Could not build the image: '+e.message; }
+}
+async function sendShare(){
+  if(!SHARE_BLOB) return;
+  const f = new File([SHARE_BLOB], 'undercast-unders.png', {type:'image/png'});
+  try{ await navigator.share({files:[f], title:'UnderCast weather unders'}); }catch(e){ /* cancelled */ }
+}
+function saveShare(){
+  if(!SHARE_URL) return;
+  const a=document.createElement('a'); a.href=SHARE_URL; a.download='undercast-unders.png';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+function closeShare(){ document.getElementById('shareModal').classList.remove('open'); }
+
 function closeWx(){ document.getElementById('wxModal').classList.remove('open'); }
-document.addEventListener('keydown', e=>{ if(e.key==='Escape') closeWx(); });
+document.addEventListener('keydown', e=>{ if(e.key==='Escape'){ closeWx(); closeShare(); } });
 
 function compRow(icon,name,detail,val){
   const active=val>0, pct=Math.min(val/3.6*100,100);
@@ -2232,6 +2385,7 @@ function renderGames(){
     : 'No games match that filter this week.<br>Tap the tile again to clear it.';
   document.getElementById('gameList').innerHTML =
     shown.map(gameCard).join('') || `<div class="empty">${empty}</div>`;
+  updateShareBtn();
   document.getElementById('sGames').textContent=list.length;
   document.getElementById('sUnders').textContent=unders.length;
   document.getElementById('sBig').textContent=strong.length;
