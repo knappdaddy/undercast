@@ -1775,7 +1775,7 @@ function shareDrivers(g){
   const w=g.weather||{}, c=g.e.comps||{};
   const lab = { precip:`${w.precipIntensity} ${w.precipType}`, wind:`${w.windMph} mph wind`,
     cold:`feels ${g.e.feelsF}°`, heat:`${w.tempF}°F heat` };
-  return Object.entries(c).filter(([,v])=>v>0).sort((x,y)=>y[1]-x[1]).slice(0,2).map(([k])=>lab[k]).join(' · ');
+  return Object.entries(c).filter(([,v])=>v>0).sort((x,y)=>y[1]-x[1]).slice(0,2).map(([k])=>lab[k]).join('  ·  ');
 }
 function fitText(ctx, t, max){ if(ctx.measureText(t).width<=max) return t;
   while(t.length>1 && ctx.measureText(t+'…').width>max) t=t.slice(0,-1); return t+'…'; }
@@ -1785,131 +1785,105 @@ function drawSpark(ctx, g, x, y, w, h){
   if(pts.length<2) pts = [{v:cur, m:g.e.adjusted},{v:cur, m:g.e.adjusted}];
   const vals = pts.flatMap(p=>p.m!=null?[p.v,p.m]:[p.v]);
   let lo=Math.min(...vals), hi=Math.max(...vals); if(hi-lo<2){ const mid=(hi+lo)/2; lo=mid-1; hi=mid+1; }
-  const X=i=>x+i/(pts.length-1)*w, Y=v=>y+6+(hi-v)/(hi-lo)*(h-12);
-  const trace=(key)=>{ const seg=[]; pts.forEach((p,i)=>{ const v=p[key]; if(v==null) return;
+  const X=i=>x+i/(pts.length-1)*w, Y=v=>y+4+(hi-v)/(hi-lo)*(h-8);
+  const trace=key=>{ const seg=[]; pts.forEach((p,i)=>{ const v=p[key]; if(v==null) return;
       if(seg.length) seg.push([X(i), seg[seg.length-1][1]]); seg.push([X(i), Y(v)]); }); return seg; };
+  const stroke=(seg,color,dash)=>{ if(seg.length<2) return; ctx.beginPath(); seg.forEach(([a,b],i)=> i?ctx.lineTo(a,b):ctx.moveTo(a,b));
+    ctx.setLineDash(dash); ctx.strokeStyle=color; ctx.lineWidth=3; ctx.lineJoin='round'; ctx.lineCap='round'; ctx.stroke(); ctx.setLineDash([]); };
   const book=trace('v'), model=trace('m');
-  // soft area under the book line
-  const ga=ctx.createLinearGradient(0,y,0,y+h); ga.addColorStop(0,'rgba(196,206,224,.18)'); ga.addColorStop(1,'rgba(196,206,224,0)');
-  ctx.beginPath(); book.forEach(([a,b],i)=> i?ctx.lineTo(a,b):ctx.moveTo(a,b));
-  ctx.lineTo(book[book.length-1][0], y+h); ctx.lineTo(book[0][0], y+h); ctx.closePath(); ctx.fillStyle=ga; ctx.fill();
-  const stroke=(seg,color,dash,wid)=>{ if(seg.length<2) return; ctx.beginPath(); seg.forEach(([a,b],i)=> i?ctx.lineTo(a,b):ctx.moveTo(a,b));
-    ctx.setLineDash(dash); ctx.strokeStyle=color; ctx.lineWidth=wid; ctx.lineJoin='round'; ctx.lineCap='round'; ctx.stroke(); ctx.setLineDash([]); };
-  stroke(book,'#c4cee0',[],4);
-  stroke(model,'#2dd4a7',[10,9],4);
-  const dot=(px,py,c)=>{ ctx.save(); ctx.shadowColor=c; ctx.shadowBlur=14; ctx.fillStyle=c; ctx.beginPath(); ctx.arc(px,py,7,0,7); ctx.fill(); ctx.restore(); };
-  if(model.length) dot(...model[model.length-1], '#2dd4a7');
-  dot(...book[book.length-1], '#ffffff');
+  stroke(book,'#aab4c8',[]); stroke(model,'#2dd4a7',[8,7]);
+  const dot=(p,c)=>{ ctx.fillStyle=c; ctx.beginPath(); ctx.arc(p[0],p[1],5,0,7); ctx.fill(); };
+  if(model.length) dot(model[model.length-1],'#2dd4a7');
+  dot(book[book.length-1],'#f1f4f9');
 }
-// The app's mark: blue→green rounded square with the cloud-and-down-arrow icon.
+// The app's mark: blue-to-green rounded tile with the cloud-and-down-arrow icon.
 function drawLogo(ctx, x, y, size){
-  const r=size*0.28, g=ctx.createLinearGradient(x,y,x+size,y+size);
+  const r=size*0.27, g=ctx.createLinearGradient(x,y,x+size,y+size);
   g.addColorStop(0,'#3d7dff'); g.addColorStop(1,'#2dd4a7');
-  ctx.save(); ctx.shadowColor='rgba(61,125,255,.45)'; ctx.shadowBlur=size*0.4; ctx.shadowOffsetY=size*0.08;
   ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+size,y,x+size,y+size,r); ctx.arcTo(x+size,y+size,x,y+size,r);
-  ctx.arcTo(x,y+size,x,y,r); ctx.arcTo(x,y,x+size,y,r); ctx.closePath(); ctx.fillStyle=g; ctx.fill(); ctx.restore();
-  ctx.save(); const k=size*0.61/24; ctx.translate(x+(size-24*k)/2, y+(size-24*k)/2); ctx.scale(k,k);
+  ctx.arcTo(x,y+size,x,y,r); ctx.arcTo(x,y,x+size,y,r); ctx.closePath(); ctx.fillStyle=g; ctx.fill();
+  ctx.save(); const k=size*0.6/24; ctx.translate(x+(size-24*k)/2, y+(size-24*k)/2); ctx.scale(k,k);
   ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.lineCap='round'; ctx.lineJoin='round';
   ['M6 15.5a4 4 0 0 1 .7-7.94 5 5 0 0 1 9.5-1.06A3.5 3.5 0 0 1 18 15.5','M12 9.5v8','M8.5 14l3.5 3.5 3.5-3.5']
     .forEach(d=>ctx.stroke(new Path2D(d)));
   ctx.restore();
 }
+// One typeface (Inter) on a strict scale; the condensed face only in the wordmark.
+// Colour: white for the book, green for our number and the edge, greys for the rest.
 async function buildShareImage(){
-  const {games, label} = shareSlate();
+  const {games} = shareSlate();
   const show = games.slice(0, SHARE_MAX), more = games.length-show.length;
-  const W=1080, PAD=48, TOP=340, ROW=184, GAP=18, FOOT=more?220:180;
-  const H = TOP + show.length*(ROW+GAP) + FOOT;
-  try{ await Promise.all(['700 60px "Barlow Condensed"','600 30px "Barlow Condensed"','500 26px Inter','600 26px Inter','700 20px Inter']
+  const W=1080, PAD=56, IPAD=28, TOP=292, HEADROW=60, ROW=150;
+  const panelH = HEADROW + show.length*ROW;
+  const H = TOP + panelH + (more?56:0) + 168;
+  try{ await Promise.all(['700 40px "Barlow Condensed"','400 22px Inter','500 22px Inter','600 40px Inter','700 40px Inter']
     .map(f=>document.fonts.load(f))); }catch(e){}
   const cv=document.createElement('canvas'); cv.width=W; cv.height=H;
   const ctx=cv.getContext('2d');
-  const BC='"Barlow Condensed", "Arial Narrow", sans-serif', IN='Inter, system-ui, sans-serif';
+  const IN='Inter, system-ui, -apple-system, sans-serif';
+  const C={ bg:'#0b0f17', panel:'#111723', rule:'rgba(255,255,255,.07)', txt:'#f1f4f9', sub:'#8b95a9', faint:'#5d6880', green:'#2dd4a7' };
+  const font=(wt,px)=>{ ctx.font=`${wt} ${px}px ${IN}`; };
+  const track=px=>{ try{ ctx.letterSpacing=px+'px'; }catch(e){} };
   const rr=(x,y,w,h,r)=>{ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
     ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); };
-  const spaced=(t,px)=>{ try{ ctx.letterSpacing=px+'px'; }catch(e){} return t; };
-  // background: deep navy with a blue glow top-left and a green glow bottom-right
-  ctx.fillStyle='#070b13'; ctx.fillRect(0,0,W,H);
-  const g1=ctx.createRadialGradient(140,-40,0,140,-40,760); g1.addColorStop(0,'rgba(61,125,255,.28)'); g1.addColorStop(1,'rgba(61,125,255,0)');
-  ctx.fillStyle=g1; ctx.fillRect(0,0,W,H);
-  const g2=ctx.createRadialGradient(W+60,H+60,0,W+60,H+60,900); g2.addColorStop(0,'rgba(45,212,167,.20)'); g2.addColorStop(1,'rgba(45,212,167,0)');
-  ctx.fillStyle=g2; ctx.fillRect(0,0,W,H);
-  // brand
-  drawLogo(ctx, PAD, 48, 78);
+  ctx.fillStyle=C.bg; ctx.fillRect(0,0,W,H);
   ctx.textBaseline='alphabetic';
-  ctx.font=`700 58px ${BC}`; ctx.fillStyle='#eef2f9'; ctx.fillText(spaced('UNDER',1.5), PAD+100, 104);
-  const uw=ctx.measureText('UNDER').width; ctx.fillStyle='#2dd4a7'; ctx.fillText('CAST', PAD+100+uw+2, 104);
-  ctx.font=`600 17px ${IN}`; ctx.fillStyle='#8592ab'; ctx.fillText(spaced('FORECASTING THE UNDER',3.5), PAD+102, 132);
-  ctx.letterSpacing='0px';
-  // date + league pill, top right
-  ctx.font=`700 30px ${BC}`; const dl=spaced(label.toUpperCase(),1.5), dw=ctx.measureText(dl).width+40;
-  rr(W-PAD-dw, 56, dw, 52, 26); ctx.fillStyle='rgba(255,255,255,.06)'; ctx.fill(); ctx.strokeStyle='rgba(255,255,255,.12)'; ctx.lineWidth=2; ctx.stroke();
-  ctx.fillStyle='#eef2f9'; ctx.textAlign='center'; ctx.fillText(dl, W-PAD-dw/2, 92);
-  ctx.letterSpacing='0px';
-  ctx.font=`600 19px ${IN}`; ctx.fillStyle='#8592ab'; ctx.fillText(spaced(`${LEAGUE==='cfb'?'COLLEGE':'NFL'} SLATE`,2.5), W-PAD-dw/2, 138);
-  ctx.letterSpacing='0px'; ctx.textAlign='left';
+  // header: logo lockup left, date right
+  drawLogo(ctx, PAD, 56, 52);
+  ctx.font='700 40px "Barlow Condensed", "Arial Narrow", sans-serif'; track(1);
+  ctx.fillStyle=C.txt; ctx.fillText('UNDER', PAD+68, 96);
+  const uw=ctx.measureText('UNDER').width; ctx.fillStyle=C.green; ctx.fillText('CAST', PAD+68+uw+1, 96); track(0);
+  const first = show.find(g=>g.kickISO);
+  const date = first ? new Date(first.kickISO).toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric',timeZone:'America/New_York'}) : 'Sample slate';
+  font(500,22); ctx.fillStyle=C.sub; ctx.textAlign='right';
+  ctx.fillText(`${date}  ·  ${LEAGUE==='cfb'?'College':'NFL'}`, W-PAD, 90); ctx.textAlign='left';
   // title
-  ctx.font=`700 92px ${BC}`; ctx.fillStyle='#ffffff'; ctx.fillText('Weather unders', PAD, 250);
-  const tw=ctx.measureText('Weather unders ').width;
-  ctx.fillStyle='#2dd4a7'; ctx.fillText(`· ${games.length}`, PAD+tw, 250);
-  ctx.font=`500 25px ${IN}`; ctx.fillStyle='#8592ab';
-  ctx.fillText('Book total vs. our number · biggest weather edge first', PAD, 292);
-  // column heads
-  const SX=552, SW=196, BX=842, OX=962;
-  ctx.font=`700 17px ${IN}`; ctx.textAlign='center'; ctx.fillStyle='#697590';
-  ctx.fillText(spaced('LINE MOVE',2.5), SX+SW/2, TOP-14); ctx.fillText(spaced('BOOK',2.5), BX, TOP-14);
-  ctx.fillStyle='#2dd4a7'; ctx.fillText(spaced('OURS',2.5), OX, TOP-14); ctx.letterSpacing='0px'; ctx.textAlign='left';
+  font(600,54); track(-1); ctx.fillStyle=C.txt;
+  ctx.fillText(`${games.length} weather under${games.length===1?'':'s'}`, PAD, 196); track(0);
+  font(400,24); ctx.fillStyle=C.sub;
+  ctx.fillText('The book’s total vs. our number, biggest weather edge first.', PAD, 238);
+  // table panel
+  rr(PAD-IPAD+8, TOP, W-2*(PAD-IPAD+8), panelH, 24); ctx.fillStyle=C.panel; ctx.fill();
+  ctx.strokeStyle=C.rule; ctx.lineWidth=2; ctx.stroke();
+  const GX=PAD+8, SX=566, SW=176, BR=884, OR=W-PAD-8;
+  font(600,16); track(1.5); ctx.fillStyle=C.faint;
+  ctx.fillText('GAME', GX, TOP+38); ctx.fillText('LINE MOVE', SX, TOP+38);
+  ctx.textAlign='right'; ctx.fillText('BOOK', BR, TOP+38); ctx.fillStyle=C.green; ctx.fillText('OURS', OR, TOP+38);
+  ctx.textAlign='left'; track(0);
   show.forEach((g,i)=>{
-    const y = TOP + i*(ROW+GAP), strong = g.e.penalty>=2.5, x0=PAD-14, w0=W-2*(PAD-14);
-    // card
-    const cg=ctx.createLinearGradient(0,y,0,y+ROW); cg.addColorStop(0,'#141c2d'); cg.addColorStop(1,'#0e1421');
-    ctx.save(); if(strong){ ctx.shadowColor='rgba(45,212,167,.35)'; ctx.shadowBlur=30; }
-    rr(x0, y, w0, ROW, 30); ctx.fillStyle=cg; ctx.fill(); ctx.restore();
-    rr(x0, y, w0, ROW, 30); ctx.lineWidth=2;
-    if(strong){ const sg=ctx.createLinearGradient(x0,y,x0+w0,y+ROW); sg.addColorStop(0,'rgba(45,212,167,.85)'); sg.addColorStop(1,'rgba(61,125,255,.45)'); ctx.strokeStyle=sg; }
-    else ctx.strokeStyle='rgba(255,255,255,.07)';
-    ctx.stroke();
-    // rank
-    ctx.font=`700 40px ${BC}`; ctx.fillStyle='rgba(255,255,255,.16)'; ctx.fillText(String(i+1).padStart(2,'0'), PAD+8, y+70);
-    const tx=PAD+66;
-    ctx.fillStyle='#ffffff'; ctx.font=`700 58px ${BC}`;
-    const match = `${g.awayAb} @ ${g.homeAb}`; ctx.fillText(match, tx, y+70);
-    if(strong){ const mw=ctx.measureText(match).width; ctx.font=`700 17px ${IN}`;
-      const st=spaced('STRONG',2), bw=ctx.measureText(st).width+26;
-      const pg=ctx.createLinearGradient(tx+mw+16,0,tx+mw+16+bw,0); pg.addColorStop(0,'#2dd4a7'); pg.addColorStop(1,'#3d7dff');
-      rr(tx+mw+16, y+36, bw, 34, 17); ctx.fillStyle=pg; ctx.fill();
-      ctx.fillStyle='#06231c'; ctx.fillText(st, tx+mw+29, y+59); ctx.letterSpacing='0px'; }
-    ctx.fillStyle='#8592ab'; ctx.font=`500 24px ${IN}`;
-    const when = (g.kick||'').replace(/^\w+ /,'');
-    ctx.fillText(fitText(ctx, `${when} · ${g.venue||g.city||''}`, SX-tx-28), tx, y+110);
-    // penalty chip + weather factors
-    ctx.font=`700 30px ${BC}`; const pen=`−${g.e.penalty.toFixed(1)}`, pw=ctx.measureText(pen).width+24;
-    rr(tx, y+126, pw, 40, 12); ctx.fillStyle='rgba(45,212,167,.16)'; ctx.fill();
-    ctx.fillStyle='#2dd4a7'; ctx.fillText(pen, tx+12, y+157);
-    ctx.font=`600 24px ${IN}`; ctx.fillStyle='#8fbfff';
-    ctx.fillText(fitText(ctx, shareDrivers(g), SX-tx-pw-40), tx+pw+14, y+155);
-    drawSpark(ctx, g, SX, y+40, SW, 104);
-    // book
-    ctx.textAlign='center';
-    ctx.fillStyle='#eef2f9'; ctx.font=`700 60px ${BC}`; ctx.fillText(String(g.e.market), BX, y+108);
-    ctx.fillStyle='#697590'; ctx.font=`500 19px ${IN}`; ctx.fillText(fitText(ctx, g.book||'', 116), BX, y+144);
-    // ours, in a glowing pill
-    rr(OX-60, y+30, 120, 126, 22); ctx.fillStyle='rgba(45,212,167,.10)'; ctx.fill();
-    ctx.strokeStyle='rgba(45,212,167,.38)'; ctx.lineWidth=2; ctx.stroke();
-    ctx.save(); ctx.shadowColor='rgba(45,212,167,.55)'; ctx.shadowBlur=18;
-    ctx.fillStyle='#2dd4a7'; ctx.font=`700 60px ${BC}`; ctx.fillText(String(g.e.adjusted), OX, y+108); ctx.restore();
-    ctx.fillStyle='#2dd4a7'; ctx.font=`700 18px ${IN}`; ctx.fillText(spaced('▼ UNDER',1.5), OX, y+142); ctx.letterSpacing='0px';
+    const y = TOP + HEADROW + i*ROW;
+    ctx.strokeStyle=C.rule; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(PAD-IPAD+8, y); ctx.lineTo(W-PAD+IPAD-8, y); ctx.stroke();
+    // matchup: teams in white, "@" in grey
+    font(600,36); track(-0.5);
+    ctx.fillStyle=C.txt; ctx.fillText(g.awayAb, GX, y+56); let cx=GX+ctx.measureText(g.awayAb).width;
+    ctx.fillStyle=C.faint; ctx.fillText(' @ ', cx, y+56); cx+=ctx.measureText(' @ ').width;
+    ctx.fillStyle=C.txt; ctx.fillText(g.homeAb, cx, y+56); cx+=ctx.measureText(g.homeAb).width; track(0);
+    if(g.e.penalty>=2.5){ font(600,16); const t='Strong', tw=ctx.measureText(t).width+24;
+      rr(cx+16, y+30, tw, 30, 15); ctx.fillStyle='rgba(45,212,167,.12)'; ctx.fill();
+      ctx.fillStyle=C.green; ctx.fillText(t, cx+28, y+51); }
+    font(400,22); ctx.fillStyle=C.sub;
+    const when=(g.kick||'').replace(/^\w+ /,'').replace(' ET','');
+    ctx.fillText(fitText(ctx, `${when}  ·  ${g.venue||g.city||''}`, SX-GX-32), GX, y+94);
+    font(600,22); ctx.fillStyle=C.green; const pen=`−${g.e.penalty.toFixed(1)}`; ctx.fillText(pen, GX, y+128);
+    const pw=ctx.measureText(pen).width; font(400,22); ctx.fillStyle=C.sub;
+    ctx.fillText(fitText(ctx, `  ·  ${shareDrivers(g)}`, SX-GX-32-pw), GX+pw, y+128);
+    drawSpark(ctx, g, SX, y+36, SW, 80);
+    ctx.textAlign='right';
+    font(600,40); track(-0.5); ctx.fillStyle=C.txt; ctx.fillText(String(g.e.market), BR, y+80);
+    ctx.fillStyle=C.green; font(700,40); ctx.fillText(String(g.e.adjusted), OR, y+80); track(0);
+    font(400,18); ctx.fillStyle=C.faint; ctx.fillText(fitText(ctx, g.book||'', 120), BR, y+112);
+    font(500,18); ctx.fillStyle=C.green; ctx.fillText('Under', OR, y+112);
     ctx.textAlign='left';
   });
-  let fy = TOP + show.length*(ROW+GAP) + 22;
-  if(more){ ctx.font=`600 24px ${IN}`; ctx.fillStyle='#c4cee0'; ctx.fillText(`+ ${more} more in the app`, PAD, fy+20); fy+=46; }
-  ctx.strokeStyle='rgba(255,255,255,.08)'; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(PAD,fy); ctx.lineTo(W-PAD,fy); ctx.stroke();
-  ctx.font=`500 22px ${IN}`; ctx.fillStyle='#8592ab';
-  ctx.fillText('Our number = book total minus the weather penalty at kickoff (wind, rain, cold, heat).', PAD, fy+44);
-  ctx.fillText('Line move: grey = book total over time · dashed green = our number.', PAD, fy+78);
-  drawLogo(ctx, PAD, fy+102, 34);
-  ctx.font=`600 21px ${IN}`; ctx.fillStyle='#c4cee0'; ctx.fillText('knappdaddy.github.io/undercast', PAD+48, fy+126);
-  ctx.textAlign='right'; ctx.fillStyle='#697590'; ctx.font=`500 19px ${IN}`;
-  ctx.fillText('For entertainment only · 21+', W-PAD, fy+126); ctx.textAlign='left';
+  let fy = TOP + panelH;
+  if(more){ font(500,22); ctx.fillStyle=C.sub; ctx.fillText(`+ ${more} more in the app`, PAD, fy+46); fy+=56; }
+  font(400,20); ctx.fillStyle=C.faint;
+  ctx.fillText('Our number = the book’s total minus the weather penalty at kickoff (wind, rain, cold, heat).', PAD, fy+56);
+  ctx.fillText('Line move: grey is the book’s total over time, dashed green is our number.', PAD, fy+88);
+  drawLogo(ctx, PAD, fy+114, 26);
+  font(500,20); ctx.fillStyle=C.sub; ctx.fillText('knappdaddy.github.io/undercast', PAD+38, fy+134);
+  ctx.textAlign='right'; font(400,20); ctx.fillStyle=C.faint;
+  ctx.fillText('For entertainment only · 21+', W-PAD, fy+134); ctx.textAlign='left';
   return await new Promise(res=>cv.toBlob(res, 'image/png'));
 }
 // Build the image ahead of time so a tap can open the share sheet right away
