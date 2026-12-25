@@ -694,7 +694,7 @@ main{padding:.4rem 1rem 3rem}
 <div class="modal" id="shareModal" onclick="if(event.target===this)closeShare()">
   <div class="sheet">
     <h3>Share the day's unders</h3>
-    <p class="sh-sub" id="shareSub">Building the image…</p>
+    <p class="sh-sub" id="shareSub"></p>
     <img id="shareImg" class="share-img" alt="The day's weather unders" hidden>
     <div class="sheet-btns">
       <button class="btn-clear" onclick="closeShare()">Close</button>
@@ -1259,6 +1259,7 @@ let WEEK=null, CURWEEK=null, SEASON_YR=2026;                 // NFL week selecto
 let LOAD_WATCHDOG=null, FIRST_LOAD=true, LOAD_SEQ=0;   // LOAD_SEQ: newest load wins
 function setLoading(on){
   STATE.loading = on;
+  if(on) updateShareBtn();                                // no share button while there's nothing to share
   const ds = document.getElementById('dstat'), rb = document.getElementById('refreshBtn');
   if(on){ ds.className='dstat load'; document.getElementById('dstatTxt').textContent='Loading live data…'; rb.classList.add('spin'); }
   else { rb.classList.remove('spin'); FIRST_LOAD=false; }   // after the first load completes, the big banner never shows again
@@ -1751,23 +1752,23 @@ function openWx(id){
 const SHARE_MAX = 6;
 const etDay = t => new Date(t).toLocaleDateString('en-CA',{timeZone:'America/New_York'});
 // Upcoming weather unders for today (ET), or for the next day that has some.
+// Real games only: nothing to share while loading or on the made-up sample slate.
 function shareSlate(){
+  if(!STATE.live || STATE.loading) return { games:[], label:'' };
   const all = evaluated().filter(g=>g.e.lean==='under' && (!g.live || g.live.state==='pre'));
   if(!all.length) return { games:[], label:'' };
-  const dayOf = g => g.kickISO ? etDay(g.kickISO) : 'sample';
+  const dayOf = g => etDay(g.kickISO);
   const days = [...new Set(all.map(dayOf))].sort(), today = etDay(Date.now());
-  const day = days.includes(today) ? today : days[0];
+  const day = days.find(d=>d>=today) || days[0];
   const games = all.filter(g=>dayOf(g)===day).sort((a,b)=>b.e.penalty-a.e.penalty);
-  const first = games.find(g=>g.kickISO);
-  const label = !first ? 'Sample slate'
-    : new Date(first.kickISO).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric',timeZone:'America/New_York'});
+  const label = new Date(games[0].kickISO).toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric',timeZone:'America/New_York'});
   return { games, label, today: day===today };
 }
 function updateShareBtn(){
   const {games, today} = shareSlate();
   ['shareBtn','shareBtn2'].forEach(id=>{ const b=document.getElementById(id); if(!b) return;
     b.hidden = !games.length;
-    if(games.length) b.textContent = `Share ${today?"today's":'the next'} ${games.length} weather under${games.length===1?'':'s'} ↗`; });
+    if(games.length) b.textContent = `Share ${today?"today's":'the next'} ${games.length===1?'weather under':games.length+' weather unders'} ↗`; });
   if(games.length) warmShare();
 }
 // The two biggest weather factors, short enough to fit next to the sparkline.
@@ -1810,14 +1811,16 @@ function drawLogo(ctx, x, y, size){
 }
 // One typeface (Inter) on a strict scale; the condensed face only in the wordmark.
 // Colour: white for the book, green for our number and the edge, greys for the rest.
-async function buildShareImage(){
-  const {games} = shareSlate();
+async function buildShareImage(fontWait=20000){
+  // Read the slate and league up front: both can change while the fonts load.
+  const {games, label} = shareSlate(), league = LEAGUE==='cfb'?'College':'NFL';
+  if(!games.length) throw new Error('no weather unders to share');
   const show = games.slice(0, SHARE_MAX), more = games.length-show.length;
   const W=1080, PAD=56, IPAD=28, TOP=292, HEADROW=60, ROW=150;
   const panelH = HEADROW + show.length*ROW;
   const H = TOP + panelH + (more?56:0) + 168;
-  try{ await Promise.all(['700 40px "Barlow Condensed"','400 22px Inter','500 22px Inter','600 40px Inter','700 40px Inter']
-    .map(f=>document.fonts.load(f))); }catch(e){}
+  try{ await Promise.race([new Promise(res=>setTimeout(res, fontWait)), Promise.all(['700 40px "Barlow Condensed"','400 22px Inter','500 22px Inter','600 40px Inter','700 40px Inter']
+    .map(f=>document.fonts.load(f)))]); }catch(e){}
   const cv=document.createElement('canvas'); cv.width=W; cv.height=H;
   const ctx=cv.getContext('2d');
   const IN='Inter, system-ui, -apple-system, sans-serif';
@@ -1833,10 +1836,8 @@ async function buildShareImage(){
   ctx.font='700 40px "Barlow Condensed", "Arial Narrow", sans-serif'; track(1);
   ctx.fillStyle=C.txt; ctx.fillText('UNDER', PAD+68, 96);
   const uw=ctx.measureText('UNDER').width; ctx.fillStyle=C.green; ctx.fillText('CAST', PAD+68+uw+1, 96); track(0);
-  const first = show.find(g=>g.kickISO);
-  const date = first ? new Date(first.kickISO).toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric',timeZone:'America/New_York'}) : 'Sample slate';
   font(500,22); ctx.fillStyle=C.sub; ctx.textAlign='right';
-  ctx.fillText(`${date}  ·  ${LEAGUE==='cfb'?'College':'NFL'}`, W-PAD, 90); ctx.textAlign='left';
+  ctx.fillText(`${label}  ·  ${league}`, W-PAD, 90); ctx.textAlign='left';
   // title
   font(600,54); track(-1); ctx.fillStyle=C.txt;
   ctx.fillText(`${games.length} weather under${games.length===1?'':'s'}`, PAD, 196); track(0);
@@ -1854,7 +1855,10 @@ async function buildShareImage(){
     const y = TOP + HEADROW + i*ROW;
     ctx.strokeStyle=C.rule; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(PAD-IPAD+8, y); ctx.lineTo(W-PAD+IPAD-8, y); ctx.stroke();
     // matchup: teams in white, "@" in grey
+    // (a team with no abbreviation shows its full name: shrink the line to stay clear of the sparkline)
     font(600,36); track(-0.5);
+    const room=SX-GX-32-(g.e.penalty>=2.5?95:0), full=ctx.measureText(`${g.awayAb} @ ${g.homeAb}`).width;
+    if(full>room) font(600, Math.max(22, Math.floor(36*room/full)));
     ctx.fillStyle=C.txt; ctx.fillText(g.awayAb, GX, y+56); let cx=GX+ctx.measureText(g.awayAb).width;
     ctx.fillStyle=C.faint; ctx.fillText(' @ ', cx, y+56); cx+=ctx.measureText(' @ ').width;
     ctx.fillStyle=C.txt; ctx.fillText(g.homeAb, cx, y+56); cx+=ctx.measureText(g.homeAb).width; track(0);
@@ -1864,7 +1868,8 @@ async function buildShareImage(){
     font(400,22); ctx.fillStyle=C.sub;
     const when=(g.kick||'').replace(/^\w+ /,'').replace(' ET','');
     ctx.fillText(fitText(ctx, `${when}  ·  ${g.venue||g.city||''}`, SX-GX-32), GX, y+94);
-    font(600,22); ctx.fillStyle=C.green; const pen=`−${g.e.penalty.toFixed(1)}`; ctx.fillText(pen, GX, y+128);
+    font(600,22); ctx.fillStyle=C.green; const pen=`−${(g.e.market-g.e.adjusted).toFixed(1)}`;   // always equals BOOK − OURS as printed
+    ctx.fillText(pen, GX, y+128);
     const pw=ctx.measureText(pen).width; font(400,22); ctx.fillStyle=C.sub;
     ctx.fillText(fitText(ctx, `  ·  ${shareDrivers(g)}`, SX-GX-32-pw), GX+pw, y+128);
     drawSpark(ctx, g, SX, y+36, SW, 80);
@@ -1884,46 +1889,52 @@ async function buildShareImage(){
   font(500,20); ctx.fillStyle=C.sub; ctx.fillText('knappdaddy.github.io/undercast', PAD+38, fy+134);
   ctx.textAlign='right'; font(400,20); ctx.fillStyle=C.faint;
   ctx.fillText('For entertainment only · 21+', W-PAD, fy+134); ctx.textAlign='left';
-  return await new Promise(res=>cv.toBlob(res, 'image/png'));
+  return await new Promise((res,rej)=>cv.toBlob(b=>b?res(b):rej(new Error('image export failed')), 'image/png'));
 }
 // Build the image ahead of time so a tap can open the share sheet right away
 // (iOS only allows the share sheet straight after a tap, before any slow work).
-let SHARE_READY=null, SHARE_WARM_T=null;
+let SHARE_READY=null, SHARE_WARM_T=null, SHARE_BUSY=false;
+// Changes only when the picture would. The 5-minute history heartbeat repeats the
+// same numbers, so count line moves; otherwise each heartbeat would discard a good image.
 function shareKey(){ const {games,label}=shareSlate();
-  return LEAGUE+'|'+label+'|'+games.map(g=>`${g.id}:${g.e.market}:${g.e.adjusted}:${getHist(g.id).length}`).join(','); }
+  const moves = g => getHist(g.id).filter((p,i,h)=>!i || p.v!==h[i-1].v || p.m!==h[i-1].m).length;
+  return LEAGUE+'|'+label+'|'+games.map(g=>[g.id,g.kick,g.book,g.e.market,g.e.adjusted,shareDrivers(g),moves(g)].join(':')).join(','); }
 function warmShare(){
   clearTimeout(SHARE_WARM_T);
   SHARE_WARM_T = setTimeout(async()=>{ const key=shareKey();
     if(SHARE_READY && SHARE_READY.key===key) return;
     try{ const blob=await buildShareImage(); SHARE_READY={key, blob}; }catch(e){} }, 500);
 }
+// With a ready image nothing is awaited before navigator.share, so it runs inside the tap.
 async function quickShare(){
-  const ready = SHARE_READY && SHARE_READY.key===shareKey() ? SHARE_READY.blob : null;
-  const blob = ready || await buildShareImage();
-  SHARE_READY = {key:shareKey(), blob};
-  const f = new File([blob], 'undercast-unders.png', {type:'image/png'});
-  if(navigator.canShare && navigator.canShare({files:[f]})){
-    try{ await navigator.share({files:[f]}); return; }
-    catch(e){ if(e && e.name==='AbortError') return; }      // cancelled: done; blocked: fall through to the preview
-  }
-  openShare(blob);
+  if(SHARE_BUSY) return;                                   // a second tap while the sheet is opening
+  SHARE_BUSY = true;
+  try{
+    const blob = SHARE_READY && SHARE_READY.key===shareKey() ? SHARE_READY.blob : await buildShareImage(1500);
+    const f = new File([blob], 'undercast-unders.png', {type:'image/png'});
+    if(navigator.canShare && navigator.canShare({files:[f]})){
+      try{ await navigator.share({files:[f]}); return; }
+      catch(e){ if(e && e.name==='AbortError') return; }    // cancelled: done; blocked: fall through to the preview
+    }
+    openShare(blob);
+  }catch(e){ openShare(null, e); }
+  finally{ SHARE_BUSY = false; }
 }
 let SHARE_BLOB=null, SHARE_URL=null;
-async function openShare(ready){
-  const m=document.getElementById('shareModal'), img=document.getElementById('shareImg');
-  document.getElementById('shareSub').textContent='Building the image…'; img.hidden=true;
-  document.getElementById('shareGo').hidden=true; m.classList.add('open');
-  try{
-    SHARE_BLOB = ready || await buildShareImage();
-    if(SHARE_URL) URL.revokeObjectURL(SHARE_URL);
-    SHARE_URL = URL.createObjectURL(SHARE_BLOB); img.src=SHARE_URL; img.hidden=false;
-    const f = new File([SHARE_BLOB], 'undercast-unders.png', {type:'image/png'});
-    const canShare = !!(navigator.canShare && navigator.canShare({files:[f]}));
-    document.getElementById('shareGo').hidden = !canShare;
-    document.getElementById('shareSub').textContent = canShare
-      ? 'Tap Share to send it, or Save image to keep a copy.'
-      : 'Save the image, or press and hold it to copy.';
-  }catch(e){ document.getElementById('shareSub').textContent='Could not build the image: '+e.message; }
+function openShare(blob, err){
+  const el=id=>document.getElementById(id);
+  SHARE_BLOB = blob;
+  if(SHARE_URL) URL.revokeObjectURL(SHARE_URL);
+  SHARE_URL = blob ? URL.createObjectURL(blob) : null;
+  const canShare = !!(blob && navigator.canShare
+    && navigator.canShare({files:[new File([blob], 'undercast-unders.png', {type:'image/png'})]}));
+  if(blob) el('shareImg').src = SHARE_URL;
+  el('shareImg').hidden = el('shareSave').hidden = !blob;
+  el('shareGo').hidden = !canShare;
+  el('shareSub').textContent = !blob ? 'Could not build the image: '+(err && err.message || 'unknown error')
+    : canShare ? 'Tap Share to send it, or Save image to keep a copy.'
+    : 'Save the image, or press and hold it to copy.';
+  el('shareModal').classList.add('open');
 }
 async function sendShare(){
   if(!SHARE_BLOB) return;
