@@ -68,6 +68,13 @@ morning with `tools/season-record.mjs`. For every finished outdoor game, the too
 **kickoff-hour forecast** (Open-Meteo's archive of past NOAA NBM forecasts) through the app's own
 model functions, read straight from `index.html`, and grades the call against the pregame total.
 A week is locked once all its games are final, so a graded week never changes.
+Playoff rounds and bowls are graded too, stored under `post` because ESPN restarts its week
+numbers for the postseason. The bowls and CFP are one slate, shown as one row.
+
+## Tests
+
+`node tests/postseason.test.mjs` runs the app in headless Chromium, and the record tool, against
+recorded ESPN responses (regular season and postseason, both leagues). Needs Playwright.
 
 ## Leagues
 
