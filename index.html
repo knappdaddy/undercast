@@ -2189,12 +2189,12 @@ const recStr = t => `${t.W}–${t.L}${t.P?'–'+t.P:''}`;
 const recPct = t => (t.W+t.L) ? Math.round(t.W/(t.W+t.L)*100)+'%' : '—';
 const recU = u => `${u>=0?'+':''}${u.toFixed(1)}u`;
 // Football week (Tue–Mon, ET) that a league-week's median kickoff falls in.
-function etDay(iso){
+function etMidnight(iso){
   const d = new Date(new Date(iso).toLocaleString('en-US',{timeZone:'America/New_York'}));
   d.setHours(0,0,0,0); return d;
 }
 function fbWeekStart(iso){
-  const d = etDay(iso); d.setDate(d.getDate() - ((d.getDay()+5)%7)); return d;
+  const d = etMidnight(iso); d.setDate(d.getDate() - ((d.getDay()+5)%7)); return d;
 }
 const md = d => d.toLocaleDateString('en-US',{month:'short',day:'numeric'});
 const recCell = (lg, w, name) => ({ name, complete:w.complete, graded:w.graded,
@@ -2213,10 +2213,10 @@ function seasonRows(){
     // Postseason weeks are stored apart ("post"). The bowls run for weeks, so they get their own row.
     for(const [wk, w] of Object.entries((SEASONREC.leagues[lg]||{}).post || {})){
       if(!w.mid) continue;
-      const span = lg==='cfb' && w.from, start = span ? etDay(w.from) : fbWeekStart(w.mid);
+      const span = lg==='cfb' && w.from, start = span ? etMidnight(w.from) : fbWeekStart(w.mid);
       const key = span ? `cfb-post-${wk}` : start.toISOString().slice(0,10);
       const row = rows[key] ||= { key, start, nfl:null, cfb:null };
-      if(span) row.end = etDay(w.to);
+      if(span) row.end = etMidnight(w.to);
       row[lg] = recCell(lg, w, w.label || 'postseason');
     }
   }
