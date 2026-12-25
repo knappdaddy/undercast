@@ -123,7 +123,7 @@ async function kickoffWx(g){
   for(const { model, lead, label } of SOURCES){
     for(const run of runsBefore(g.kickT, lead)){
       let d;
-      try{ d = await getJSON(`https://single-runs-api.open-meteo.com/v1/forecast?latitude=${g.lat}&longitude=${g.lon}&run=${run}&models=${model}&forecast_days=3&hourly=${HOURLY}&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=UTC`); }
+      try{ d = await getJSON(`https://single-runs-api.open-meteo.com/v1/forecast?latitude=${g.lat}&longitude=${g.lon}&run=${run}&models=${model}&forecast_days=3&hourly=${HOURLY}&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=UTC`, 8); }
       catch(e){ if(e.status===400 || e.status===404) continue; throw e; }     // run or place not covered; an outage stops the job
       const H = d.hourly || {}, bi = nearest(H, g.kickT);
       if(bi<0 || H.wind_speed_10m?.[bi]==null || H.temperature_2m?.[bi]==null || H.precipitation?.[bi]==null) continue;
