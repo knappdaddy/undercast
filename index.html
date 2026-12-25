@@ -473,6 +473,7 @@ main{padding:.4rem 1rem 3rem}
   <nav class="tabs">
     <button class="on" onclick="setTab('games',this)">Games</button>
     <button onclick="setTab('locks',this)">Locks &amp; Parlays</button>
+    <button id="tabRecord" onclick="setTab('record',this)">Record</button>
     <button onclick="setTab('method',this)">How It Works</button>
   </nav>
 
@@ -1650,9 +1651,8 @@ function setTab(t, btn){
   if(t==='record'){ renderSeasonRec(); loadSeasonRec().then(renderSeasonRec); }
   window.scrollTo({top:0,behavior:'smooth'});
 }
-// The season record is unlisted: no menu entry, reached only at /undercast/record
-// (which redirects here with #record) while its accuracy is still being checked.
-function openRecordView(){ setTab('record', null); }
+// /undercast/record redirects here with #record.
+function openRecordView(){ setTab('record', document.getElementById('tabRecord')); }
 window.addEventListener('hashchange', ()=>{
   if(location.hash==='#record') openRecordView();
   else if(TAB==='record') setTab('games', document.querySelector('.tabs button'));
@@ -2109,6 +2109,7 @@ function renderTrackRecord(){
 /* ---------- SEASON RECORD (graded daily by a GitHub Action, stored in the repo) ---------- */
 // data/record-<season>.json is written by tools/season-record.mjs. Read it straight from
 // GitHub (always current), falling back to the copy deployed with the site.
+const REC_GRADER = 2;   // oldest grader version whose results are shown (see tools/season-record.mjs)
 let SEASONREC=null, SEASONREC_AT=0, SEASONREC_TRIED=false, REC_STRONG=false, REC_OPEN={};
 const recURL = () => `https://raw.githubusercontent.com/knappdaddy/undercast/main/data/record-${SEASON_YR}.json`;
 async function loadSeasonRec(force){
@@ -2155,6 +2156,7 @@ function renderSeasonRec(){
   if(!SEASONREC){ el.innerHTML = `<div class="rec-empty">${SEASONREC_TRIED
     ? `No ${SEASON_YR} season record yet. It's generated every morning, so check back soon.`
     : 'Loading the season record…'}</div>`; return; }
+  if(!(SEASONREC.grader >= REC_GRADER)){ el.innerHTML = '<div class="rec-empty">The season record is being regraded. Check back in a little while.</div>'; return; }
   const rows = seasonRows();
   const all = rows.flatMap(r=>[...(r.nfl?.calls||[]), ...(r.cfb?.calls||[])]);
   const tot = recTally(all), nfl = recTally(all.filter(c=>c.league==='nfl')), cfb = recTally(all.filter(c=>c.league==='cfb'));
@@ -2198,8 +2200,8 @@ function renderSeasonRec(){
       ${body || '<div class="rec-empty">No graded weeks yet.</div>'}
     </div>
     <p class="rec-note">Tap a week to see its games. ${n} graded call${n===1?'':'s'} so far: it takes
-      a few hundred to tell a real edge from luck. Units assume −110. Weather is the kickoff-hour
-      forecast (archived NOAA NBM forecasts) run through this model. Lines are ESPN's total at kickoff.
+      a few hundred to tell a real edge from luck. Units assume −110. Weather is the last
+      forecast issued at least 3 hours before kickoff (NOAA NBM; GFS where NBM doesn't reach), run through this model. Lines are ESPN's total at kickoff.
       A week is locked once all its games are final.
       Updated ${new Date(SEASONREC.updated).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit',timeZone:'America/New_York'})} ET ·
       <a href="https://github.com/knappdaddy/undercast/blob/main/data/record-${SEASONREC.season}.json" target="_blank" rel="noopener">data file</a></p>`;

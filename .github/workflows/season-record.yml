@@ -7,6 +7,9 @@ name: Season Record
 on:
   schedule:
     - cron: "47 10 * * *"     # ~6:47 AM ET
+  push:                     # a grading fix regrades as soon as it is merged
+    branches: [main]
+    paths: [tools/season-record.mjs]
   workflow_dispatch:
     inputs:
       season:

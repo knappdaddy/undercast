@@ -7,7 +7,7 @@
    For every finished OUTDOOR game with a posted total:
      • weather  = the last forecast run that was out BEFORE kickoff: the newest
                   archived run started at least 3 hours earlier (Open-Meteo Single
-                  Runs API; NOAA NBM, or GFS outside NBM's US coverage). Never a
+                  Runs API; NOAA NBM, or GFS where NBM doesn't reach). Never a
                   stitched archive or observed weather: those know what happened
                   after kickoff.
      • model    = the app's own functions, pulled out of index.html at run
@@ -206,7 +206,7 @@ async function gradeWeek(league, week){
 (async()=>{
   const prev = (!REBUILD && fs.existsSync(OUT)) ? JSON.parse(fs.readFileSync(OUT,'utf8')) : null;
   const out = { season:SEASON, grader:GRADER, updated:new Date().toISOString(),
-    method:'The last forecast run published before kickoff (Open-Meteo Single Runs, NOAA NBM; GFS outside the US) run through the app model; graded vs the pregame total (ESPN; nflverse closing total as an NFL fallback). Penalty >= 1.5 = UNDER call, >= 2.5 = strong. Complete weeks are frozen.',
+    method:'The last forecast run published before kickoff (Open-Meteo Single Runs, NOAA NBM; GFS where NBM does not reach) run through the app model; graded vs the pregame total (ESPN; nflverse closing total as an NFL fallback). Penalty >= 1.5 = UNDER call, >= 2.5 = strong. Complete weeks are frozen.',
     leagues:{ nfl:{weeks:{}}, cfb:{weeks:{}} } };
 
   // 1) collect every finished game from each week that isn't frozen yet
