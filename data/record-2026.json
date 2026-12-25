@@ -1,6 +1,6 @@
 {
  "season": 2026,
- "updated": "2026-12-24T17:26:54.344Z",
+ "updated": "2026-12-25T17:23:52.822Z",
  "method": "Kickoff-hour forecast (Open-Meteo forecast archive, NOAA NBM first) run through the app model; graded vs the pregame total (ESPN; nflverse closing total as an NFL fallback). Penalty >= 1.5 = UNDER call, >= 2.5 = strong. Complete weeks are frozen.",
  "leagues": {
   "nfl": {
@@ -512,11 +512,30 @@
     "16": {
      "complete": false,
      "mid": "2026-12-27T18:00:00.000Z",
-     "games": 0,
-     "outdoor": 0,
-     "graded": 0,
+     "games": 1,
+     "outdoor": 1,
+     "graded": 1,
      "noWx": 0,
-     "calls": []
+     "calls": [
+      {
+       "id": "401873140",
+       "away": "HOU",
+       "home": "PHI",
+       "kick": "2026-12-25T01:15Z",
+       "venue": "Lincoln Financial Field",
+       "line": 35.5,
+       "final": 30,
+       "pen": 1.8,
+       "strong": false,
+       "driver": "precip",
+       "wind": 8,
+       "tempF": 57,
+       "precip": "moderate rain",
+       "src": "forecast · NOAA NBM",
+       "lineSrc": "espn",
+       "result": "W"
+      }
+     ]
     }
    }
   },
