@@ -7,7 +7,7 @@
 <title>UnderCast — NFL Weather Totals</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@125,800&family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 :root{
   --bg:#0a0e17;--panel:#111725;--panel2:#161d2e;--line:#212a3d;--line2:#2c374f;
@@ -882,6 +882,11 @@ function fmtKick(iso){
     {weekday:'short',hour:'numeric',minute:'2-digit',timeZone:'America/New_York'}) + ' ET'; }
   catch(e){ return ''; }
 }
+// ESPN's opening total, sent as "o50.5". Null when it hasn't posted one.
+function openingTotal(odds){
+  const n = parseFloat(String(odds?.total?.over?.open?.line ?? '').replace(/^[ou]/i,''));
+  return n>0 ? n : null;
+}
 function livePace(status, home, away){
   const per = status.period || 0;
   const [mm,ss] = (status.displayClock || '15:00').split(':').map(Number);
@@ -993,9 +998,10 @@ function buildGamesFromESPN(d){
     const st = c.status.type.state; // pre | in | post
     const g = {
       id: ev.id, league:'nfl', kickISO: ev.date, kick: post ? fmtPostKick(ev.date, c.timeValid) : fmtKick(ev.date), ...(post && c.timeValid===false ? {timeTBD:true} : {}), kickSort: new Date(ev.date).getTime(),
-      away: away.team.displayName, home: home.team.displayName, awayAb, homeAb,
+      away: away.team.displayName, home: home.team.displayName, neutral: !!c.neutralSite,
+      awayShort: away.team.shortDisplayName, homeShort: home.team.shortDisplayName, awayAb, homeAb,
       venue: v.name, city: v.city, country: c.venue?.address?.country, roof: v.roof, lat: v.lat, lon: v.lon,
-      marketTotal: total, liveTotal: total, espnTotal: total,   // espnTotal = closing line for grading finals
+      marketTotal: total, liveTotal: total, openTotal: openingTotal(odds), espnTotal: total,   // espnTotal = closing line for grading finals
       book: odds && odds.provider ? odds.provider.name : 'Consensus',
       weather: null,
       live: { state: st, period: c.status.period, clock: c.status.displayClock,
@@ -1181,12 +1187,13 @@ function buildGamesFromCFB(d){
     const st = c.status.type.state;
     const g = {
       id: ev.id, league:'cfb', kickISO: ev.date, kick: post ? fmtPostKick(ev.date, c.timeValid) : fmtKick(ev.date), ...(post && c.timeValid===false ? {timeTBD:true} : {}), kickSort: new Date(ev.date).getTime(),
-      away: away.team.displayName, home: home.team.displayName,
+      away: away.team.displayName, home: home.team.displayName, neutral: !!c.neutralSite,
+      awayShort: away.team.shortDisplayName, homeShort: home.team.shortDisplayName,
       awayAb: away.team.abbreviation || away.team.shortDisplayName,
       homeAb: home.team.abbreviation || home.team.shortDisplayName,
       awayRank: rankOf(away), homeRank: rankOf(home),
       venue: venue.fullName || '', city, country: addr.country, roof, lat: nv ? nv.lat : null, lon: nv ? nv.lon : null,
-      marketTotal: total, liveTotal: total, espnTotal: total,
+      marketTotal: total, liveTotal: total, openTotal: openingTotal(odds), espnTotal: total,
       book: odds && odds.provider ? odds.provider.name : 'Consensus', weather:null,
       live: { state:st, period:c.status.period, clock:c.status.displayClock, homeScore:home.score, awayScore:away.score }
     };
@@ -1602,6 +1609,7 @@ async function refreshLiveData(){
     // carry them across score ticks so the trend strip doesn't blink out between refreshes.
     if(g.live && f.live) LIVE_CARRY.forEach(k=>{ if(g.live[k]!==undefined && f.live[k]===undefined) f.live[k]=g.live[k]; });
     g.live=f.live;
+    if(f.openTotal!=null) g.openTotal=f.openTotal;
     if(f.espnTotal!=null) g.espnTotal=f.espnTotal;   // keep the closing line current for grading finals
     // Only take ESPN's consensus total when there's no book feed for this game —
     // otherwise the book line (refreshed below) stays the source of truth so a
@@ -1840,31 +1848,53 @@ function updateShareBtn(){
     if(games.length) b.textContent = `Share ${today?"today's":'the next'} ${games.length===1?'weather under':games.length+' weather unders'} ↗`; });
   if(games.length) warmShare();
 }
-// The two biggest weather factors, short enough to fit next to the sparkline.
+// Every weather factor that moved our number, biggest first.
 function shareDrivers(g){
   const w=g.weather||{}, c=g.e.comps||{};
   const lab = { precip:`${w.precipIntensity} ${w.precipType}`, wind:`${w.windMph} mph wind`,
-    cold:`feels ${g.e.feelsF}°`, heat:`${w.tempF}°F heat` };
-  return Object.entries(c).filter(([,v])=>v>0).sort((x,y)=>y[1]-x[1]).slice(0,2).map(([k])=>lab[k]).join('  ·  ');
+    cold:`${g.e.feelsF}° ${g.e.chillApplied?'wind chill':'cold'}`, heat:`${w.tempF}° heat` };
+  return Object.entries(c).filter(([,v])=>v>0).sort((x,y)=>y[1]-x[1]).map(([k])=>lab[k]);
+}
+// The book's total from open to now, one entry per move: ESPN's opener, then the
+// moves this browser saw, then the current total. Always at least two entries.
+function shareLine(g){
+  const all = [g.openTotal, ...getHist(g.id).map(p=>p.v), g.e.market].filter(v=>v!=null && Number.isFinite(+v)).map(Number);
+  let line = all.filter((v,i)=>!i || v!==all[i-1]);
+  if(line.length>10) line = [line[0], ...line.slice(-9)];      // keep the steps readable
+  return line.length>1 ? line : [line[0], line[0]];
 }
 function fitText(ctx, t, max){ if(ctx.measureText(t).width<=max) return t;
   while(t.length>1 && ctx.measureText(t+'…').width>max) t=t.slice(0,-1); return t+'…'; }
-function drawSpark(ctx, g, x, y, w, h){
-  let pts = getHist(g.id).map(p=>({v:p.v, m:p.m ?? null}));
-  const cur = g.e.market;
-  if(pts.length<2) pts = [{v:cur, m:g.e.adjusted},{v:cur, m:g.e.adjusted}];
-  const vals = pts.flatMap(p=>p.m!=null?[p.v,p.m]:[p.v]);
-  let lo=Math.min(...vals), hi=Math.max(...vals); if(hi-lo<2){ const mid=(hi+lo)/2; lo=mid-1; hi=mid+1; }
-  const X=i=>x+i/(pts.length-1)*w, Y=v=>y+4+(hi-v)/(hi-lo)*(h-8);
-  const trace=key=>{ const seg=[]; pts.forEach((p,i)=>{ const v=p[key]; if(v==null) return;
-      if(seg.length) seg.push([X(i), seg[seg.length-1][1]]); seg.push([X(i), Y(v)]); }); return seg; };
-  const stroke=(seg,color,dash)=>{ if(seg.length<2) return; ctx.beginPath(); seg.forEach(([a,b],i)=> i?ctx.lineTo(a,b):ctx.moveTo(a,b));
-    ctx.setLineDash(dash); ctx.strokeStyle=color; ctx.lineWidth=3; ctx.lineJoin='round'; ctx.lineCap='round'; ctx.stroke(); ctx.setLineDash([]); };
-  const book=trace('v'), model=trace('m');
-  stroke(book,'#aab4c8',[]); stroke(model,'#2dd4a7',[8,7]);
-  const dot=(p,c)=>{ ctx.fillStyle=c; ctx.beginPath(); ctx.arc(p[0],p[1],5,0,7); ctx.fill(); };
-  if(model.length) dot(model[model.length-1],'#2dd4a7');
-  dot(book[book.length-1],'#f1f4f9');
+// The graph: the book's total stepping from open to now (white), our number below it
+// (green), and the points the weather takes off shaded between. Our line is the book's
+// line minus today's penalty, so the shading is the same height all the way across.
+// Returns the start and end points for the labels.
+function drawShareGraph(ctx, g, x, y, w, h, lw){
+  const line=shareLine(g), off=g.e.market-g.e.adjusted;
+  let lo=Math.min(...line)-off, hi=Math.max(...line);
+  const min=off+3; if(hi-lo<min){ const pad=(min-(hi-lo))/2; lo-=pad; hi+=pad; }   // a flat line shouldn't fill the whole graph
+  const Y=v=>y+(hi-v)/(hi-lo)*h;
+  // Moves this browser saw are steps. The move off ESPN's opener is a slope: we don't know when it happened.
+  const sloped = g.openTotal!=null, n=line.length;
+  const steps=d=>line.flatMap((v,i)=>[[x+i/n*w, Y(v-d)], [x+(i+(sloped && !i ? .3 : 1))/n*w, Y(v-d)]])
+    .filter((p,i,a)=>!i || p[0]!==a[i-1][0] || p[1]!==a[i-1][1]);
+  const path=(P,start)=>P.forEach((p,i)=>{                         // softly rounded corners
+    const a=P[i-1], b=P[i+1];
+    if(!i) return start ? ctx.moveTo(...p) : ctx.lineTo(...p);
+    if(!b) return ctx.lineTo(...p);
+    const len=q=>Math.hypot(q[0]-p[0],q[1]-p[1]);
+    ctx.arcTo(p[0],p[1],b[0],b[1],Math.min(lw*1.4,len(a)/2,len(b)/2)); });
+  const book=steps(0), ours=steps(off);
+  ctx.beginPath(); path(book,true); path([...ours].reverse(),false); ctx.closePath();
+  const f=ctx.createLinearGradient(x,y,x+w*.35,y+h);
+  f.addColorStop(0,'rgba(84,140,255,.62)'); f.addColorStop(1,'rgba(45,212,167,.5)'); ctx.fillStyle=f; ctx.fill();
+  ctx.lineWidth=lw; ctx.lineCap='round'; ctx.lineJoin='round';
+  [[ours,'#2dd4a7','rgba(45,212,167,.3)'],[book,'#fff','rgba(255,255,255,.25)']].forEach(([P,c,halo])=>{
+    ctx.beginPath(); path(P,true); ctx.strokeStyle=c; ctx.stroke();
+    const e=P[P.length-1];
+    [[lw*3.3,halo],[lw*1.6,c]].forEach(([rad,col])=>{ ctx.fillStyle=col; ctx.beginPath(); ctx.arc(e[0],e[1],rad,0,7); ctx.fill(); }); });
+  // "Opened" sits just above the start, or above everything when the line climbs into it
+  return { book:book[book.length-1], ours:ours[ours.length-1], open: line[1]>line[0] ? Y(Math.max(...line)) : book[0][1] };
 }
 // The app's mark: blue-to-green rounded tile with the cloud-and-down-arrow icon.
 function drawLogo(ctx, x, y, size){
@@ -1878,96 +1908,82 @@ function drawLogo(ctx, x, y, size){
     .forEach(d=>ctx.stroke(new Path2D(d)));
   ctx.restore();
 }
-// One typeface (Inter) on a strict scale; the condensed face only in the wordmark.
-// Colour: white for the book, green for our number and the edge, greys for the rest.
+// One game fills the image; two or more get a row each.
+// Colour: white for the book, green for our number and the bet.
 async function buildShareImage(fontWait=20000){
   // Read the slate and league up front: both can change while the fonts load.
   const {games, label} = shareSlate(), league = LEAGUE==='cfb'?'College':'NFL';
   if(!games.length) throw new Error('no weather unders to share');
-  const show = games.slice(0, SHARE_MAX), more = games.length-show.length;
-  const W=1080, PAD=56, IPAD=28, TOP=292, HEADROW=60, ROW=150;
-  const panelH = HEADROW + show.length*ROW;
-  const H = TOP + panelH + (more?56:0) + 168;
-  try{ await Promise.race([new Promise(res=>setTimeout(res, fontWait)), Promise.all(['700 40px "Barlow Condensed"','400 22px Inter','500 22px Inter','600 40px Inter','700 40px Inter']
+  const show = games.slice(0, SHARE_MAX), more = games.length-show.length, one = games.length===1;
+  const W=1080, PAD=64, R=W-PAD, TOP=300, ROW=one?0:Math.min(330, Math.max(226, Math.floor(904/show.length)));
+  const H = one ? 1350 : TOP + show.length*ROW + (more?50:0) + 146;
+  try{ await Promise.race([new Promise(res=>setTimeout(res, fontWait)), Promise.all(['700 44px "Barlow Condensed"','800 80px Archivo','500 28px Inter','600 28px Inter']
     .map(f=>document.fonts.load(f)))]); }catch(e){}
   const cv=document.createElement('canvas'); cv.width=W; cv.height=H;
   const ctx=cv.getContext('2d');
-  const IN='Inter, system-ui, -apple-system, sans-serif';
-  const C={ bg:'#0b0f17', panel:'#111723', rule:'rgba(255,255,255,.07)', txt:'#f1f4f9', sub:'#8b95a9', faint:'#5d6880', green:'#2dd4a7' };
-  const font=(wt,px)=>{ ctx.font=`${wt} ${px}px ${IN}`; };
-  const track=px=>{ try{ ctx.letterSpacing=px+'px'; }catch(e){} };
-  const rr=(x,y,w,h,r)=>{ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
-    ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); };
-  ctx.fillStyle=C.bg; ctx.fillRect(0,0,W,H);
-  ctx.textBaseline='alphabetic';
-  // header: logo lockup left, date right
+  const C={ txt:'#fff', sub:'#b8cade', green:'#2dd4a7', ink:'#062019' };
+  // text helpers: `big` is the wide display face, `txt` is Inter; both shrink to fit `max`, then trim
+  const put=(t,x,y,px,color,{al='left',max=0,min=px,fam,wt,sp=0})=>{
+    t=String(t); const set=n=>{ ctx.font=`${wt} ${n}px ${fam}`; try{ ctx.letterSpacing=(n*sp)+'px'; }catch(e){} };
+    set(px); if(max){ const w=ctx.measureText(t).width; if(w>max) set(Math.max(min, Math.floor(px*max/w))); t=fitText(ctx,t,max); }
+    ctx.fillStyle=color; ctx.textAlign=al; ctx.fillText(t,x,y); };
+  const big=(t,x,y,px,color,o={})=>put(t,x,y,px,color,{fam:'Archivo, "Arial Black", Inter, sans-serif',wt:800,sp:-.045,...o});
+  const txt=(t,x,y,px,color,o={})=>put(t,x,y,px,color,{fam:'Inter, system-ui, -apple-system, sans-serif',wt:500,...o});
+  const width=(t,px)=>{ ctx.font=`800 ${px}px Archivo, "Arial Black", Inter, sans-serif`; try{ ctx.letterSpacing=(-.045*px)+'px'; }catch(e){} return ctx.measureText(t).width; };
+  const vs=g=>g.neutral?'vs':'at';
+  const clock=g=>g.timeTBD ? 'Time TBD' : new Date(g.kickISO).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/New_York'})+' ET';
+  const where=g=>[clock(g), g.venue||g.city].filter(Boolean).join(' · ');
+  const cap=t=>t.charAt(0).toUpperCase()+t.slice(1);
+  const bg=ctx.createLinearGradient(0,0,300,H);
+  bg.addColorStop(0,'#163a63'); bg.addColorStop(.5,'#0d2440'); bg.addColorStop(1,'#07131f');
+  ctx.fillStyle=bg; ctx.fillRect(0,0,W,H); ctx.textBaseline='alphabetic';
+  // header: logo lockup left, date and league right
   drawLogo(ctx, PAD, 56, 52);
-  ctx.font='700 40px "Barlow Condensed", "Arial Narrow", sans-serif'; track(1);
-  ctx.fillStyle=C.txt; ctx.fillText('UNDER', PAD+68, 96);
-  const uw=ctx.measureText('UNDER').width; ctx.fillStyle=C.green; ctx.fillText('CAST', PAD+68+uw+1, 96); track(0);
-  font(500,22); ctx.fillStyle=C.sub; ctx.textAlign='right';
-  ctx.fillText(`${label}  ·  ${league}`, W-PAD, 90); ctx.textAlign='left';
-  // title
-  font(600,54); track(-1); ctx.fillStyle=C.txt;
-  ctx.fillText(`${games.length} weather under${games.length===1?'':'s'}`, PAD, 196); track(0);
-  font(400,24); ctx.fillStyle=C.sub;
-  ctx.fillText('The book’s total vs. our number, biggest weather edge first.', PAD, 238);
-  // table panel
-  rr(PAD-IPAD+8, TOP, W-2*(PAD-IPAD+8), panelH, 24); ctx.fillStyle=C.panel; ctx.fill();
-  ctx.strokeStyle=C.rule; ctx.lineWidth=2; ctx.stroke();
-  const GX=PAD+8, SX=566, SW=176, BR=884, OR=W-PAD-8;
-  font(600,16); track(1.5); ctx.fillStyle=C.faint;
-  ctx.fillText('GAME', GX, TOP+38); ctx.fillText('LINE MOVE', SX, TOP+38);
-  ctx.textAlign='right'; ctx.fillText('BOOK', BR, TOP+38); ctx.fillStyle=C.green; ctx.fillText('OURS', OR, TOP+38);
-  ctx.textAlign='left'; track(0);
-  show.forEach((g,i)=>{
-    const y = TOP + HEADROW + i*ROW;
-    ctx.strokeStyle=C.rule; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(PAD-IPAD+8, y); ctx.lineTo(W-PAD+IPAD-8, y); ctx.stroke();
-    // matchup: teams in white, "@" in grey
-    // (a team with no abbreviation shows its full name: shrink the line to stay clear of the sparkline)
-    font(600,36); track(-0.5);
-    const room=SX-GX-32-(g.e.penalty>=2.5?95:0), full=ctx.measureText(`${g.awayAb} @ ${g.homeAb}`).width;
-    if(full>room) font(600, Math.max(22, Math.floor(36*room/full)));
-    ctx.fillStyle=C.txt; ctx.fillText(g.awayAb, GX, y+56); let cx=GX+ctx.measureText(g.awayAb).width;
-    ctx.fillStyle=C.faint; ctx.fillText(' @ ', cx, y+56); cx+=ctx.measureText(' @ ').width;
-    ctx.fillStyle=C.txt; ctx.fillText(g.homeAb, cx, y+56); cx+=ctx.measureText(g.homeAb).width; track(0);
-    if(g.e.penalty>=2.5){ font(600,16); const t='Strong', tw=ctx.measureText(t).width+24;
-      rr(cx+16, y+30, tw, 30, 15); ctx.fillStyle='rgba(45,212,167,.12)'; ctx.fill();
-      ctx.fillStyle=C.green; ctx.fillText(t, cx+28, y+51); }
-    font(400,22); ctx.fillStyle=C.sub;
-    const when=(g.kick||'').replace(/^\w+ /,'').replace(' ET','');
-    ctx.fillText(fitText(ctx, `${when}  ·  ${g.venue||g.city||''}`, SX-GX-32), GX, y+94);
-    font(600,22); ctx.fillStyle=C.green; const pen=`−${(g.e.market-g.e.adjusted).toFixed(1)}`;   // always equals BOOK − OURS as printed
-    ctx.fillText(pen, GX, y+128);
-    const pw=ctx.measureText(pen).width; font(400,22); ctx.fillStyle=C.sub;
-    ctx.fillText(fitText(ctx, `  ·  ${shareDrivers(g)}`, SX-GX-32-pw), GX+pw, y+128);
-    drawSpark(ctx, g, SX, y+36, SW, 80);
-    ctx.textAlign='right';
-    font(600,40); track(-0.5); ctx.fillStyle=C.txt; ctx.fillText(String(g.e.market), BR, y+80);
-    ctx.fillStyle=C.green; font(700,40); ctx.fillText(String(g.e.adjusted), OR, y+80); track(0);
-    font(400,18); ctx.fillStyle=C.faint; ctx.fillText(fitText(ctx, g.book||'', 120), BR, y+112);
-    font(500,18); ctx.fillStyle=C.green; ctx.fillText('Under', OR, y+112);
-    ctx.textAlign='left';
-  });
-  let fy = TOP + panelH;
-  if(more){ font(500,22); ctx.fillStyle=C.sub; ctx.fillText(`+ ${more} more in the app`, PAD, fy+46); fy+=56; }
-  font(400,20); ctx.fillStyle=C.faint;
-  ctx.fillText('Our number = the book’s total minus the weather penalty at kickoff (wind, rain, cold, heat).', PAD, fy+56);
-  ctx.fillText('Line move: grey is the book’s total over time, dashed green is our number.', PAD, fy+88);
-  drawLogo(ctx, PAD, fy+114, 26);
-  font(500,20); ctx.fillStyle=C.sub; ctx.fillText('knappdaddy.github.io/undercast', PAD+38, fy+134);
-  ctx.textAlign='right'; font(400,20); ctx.fillStyle=C.faint;
-  ctx.fillText('For entertainment only · 21+', W-PAD, fy+134); ctx.textAlign='left';
+  const wm={fam:'"Barlow Condensed", "Arial Narrow", sans-serif',wt:700,sp:.023};
+  put('UNDER', PAD+68, 97, 44, C.txt, wm); const uw=ctx.measureText('UNDER').width; put('CAST', PAD+68+uw, 97, 44, C.green, wm);
+  txt(`${label} · ${league}`, R, 92, 28, '#c3d3e6', {al:'right'});
+
+  if(one){
+    const g=show[0], names=`${g.awayShort||g.awayAb} ${vs(g)} ${g.homeShort||g.homeAb}`;
+    big(width(names,58)<=R-PAD ? names : `${g.awayAb} ${vs(g)} ${g.homeAb}`, PAD, 232, 86, C.txt, {max:R-PAD, min:40});
+    txt(where(g), PAD, 291, 29, '#c3d3e6', {max:R-PAD, min:24});
+    const e=drawShareGraph(ctx, g, -20, 400, 800, 470, 10);
+    if(g.openTotal!=null) txt(`Opened ${g.openTotal}`, PAD, e.open-28, 30, C.txt, {wt:600});
+    const oy=e.ours[1], by=Math.min(e.book[1], oy-125);          // keep the two labels from touching
+    txt('Book', 822, by-36, 29, C.txt, {wt:600}); big(g.e.market, 820, by+30, 74, C.txt, {max:R-820});
+    txt('Ours', 822, oy-36, 29, C.green, {wt:600}); big(g.e.adjusted, 820, oy+30, 74, C.green, {max:R-820});
+    const d=shareDrivers(g), list=d.length>1 ? d.slice(0,-1).join(', ')+' and '+d[d.length-1] : d[0];
+    txt(`${cap(list)} take${d.length>1?'':'s'} off ${(g.e.market-g.e.adjusted).toFixed(1)} points`, PAD, 965, 38, C.txt, {wt:600, max:R-PAD, min:26});
+    ctx.beginPath(); const [x,y,w,h,r]=[PAD,1025,R-PAD,180,32];
+    ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r);
+    ctx.fillStyle=C.green; ctx.fill();
+    txt('Take the under', 112, 1130, 42, C.ink, {wt:600}); big(g.e.market, 970, 1158, 120, C.ink, {al:'right'});
+  } else {
+    big(`${games.length} weather unders`, PAD-2, 224, 76, C.txt);
+    show.forEach((g,i)=>{
+      const y=TOP+i*ROW, h=ROW-14, m=y+h/2, GX=530, LW=GX-PAD-24;   // m = the row's middle
+      ctx.fillStyle = i%2 ? 'rgba(255,255,255,.03)' : 'rgba(255,255,255,.065)'; ctx.fillRect(0,y,W,h);
+      big(`${g.awayAb} ${vs(g)} ${g.homeAb}`, PAD, m-28, 46, C.txt, {max:LW, min:20});
+      txt(cap(shareDrivers(g).slice(0,2).join(', ')), PAD, m+20, 28, C.txt, {wt:600, max:LW, min:20});
+      txt(where(g), PAD, m+58, 24, C.sub, {max:LW, min:19});
+      const e=drawShareGraph(ctx, g, GX, y+58, 250, h-94, 5);
+      if(g.openTotal!=null) txt(`Opened ${g.openTotal}`, GX, e.open-16, 23, '#c3d3e6');
+      txt('Under', R, m-46, 24, C.txt, {al:'right', wt:600}); big(g.e.market, R+2, m+17, 62, C.txt, {al:'right'});
+      txt(`ours ${g.e.adjusted}`, R, m+60, 26, C.green, {al:'right', wt:600});
+    });
+    if(more) txt(`+ ${more} more in the app`, PAD, H-146+6, 26, C.sub);
+  }
+  txt('knappdaddy.github.io/undercast', PAD, H-58, 24, '#a9bdd3');
+  txt('For entertainment only · 21+', R, H-58, 24, '#a9bdd3', {al:'right'});
   return await new Promise((res,rej)=>cv.toBlob(b=>b?res(b):rej(new Error('image export failed')), 'image/png'));
 }
 // Build the image ahead of time so a tap can open the share sheet right away
 // (iOS only allows the share sheet straight after a tap, before any slow work).
 let SHARE_READY=null, SHARE_WARM_T=null, SHARE_BUSY=false;
 // Changes only when the picture would. The 5-minute history heartbeat repeats the
-// same numbers, so count line moves; otherwise each heartbeat would discard a good image.
+// same numbers, so key on line moves; otherwise each heartbeat would discard a good image.
 function shareKey(){ const {games,label}=shareSlate();
-  const moves = g => getHist(g.id).filter((p,i,h)=>!i || p.v!==h[i-1].v || p.m!==h[i-1].m).length;
-  return LEAGUE+'|'+label+'|'+games.map(g=>[g.id,g.kick,g.book,g.e.market,g.e.adjusted,shareDrivers(g),moves(g)].join(':')).join(','); }
+  return LEAGUE+'|'+label+'|'+games.map(g=>[g.id,g.kick,g.book,g.e.market,g.e.adjusted,shareDrivers(g),shareLine(g)].join(':')).join(','); }
 function warmShare(){
   clearTimeout(SHARE_WARM_T);
   SHARE_WARM_T = setTimeout(async()=>{ const key=shareKey();
