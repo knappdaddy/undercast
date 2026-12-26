@@ -53,11 +53,11 @@ function grab(src, head){
 }
 const APP = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const M = new Function(
-  ['windPenalty','precipPenalty','coldPenalty','heatPenalty','windChill','classifyPrecip','skyText','forecastWx','computeEdge','knownVenue','neutralVenue','postWeeksOf']
+  ['windPenalty','precipPenalty','coldPenalty','heatPenalty','windChill','classifyPrecip','skyText','forecastWx','computeEdge','knownVenue','neutralVenue','postWeeksOf','pickCity']
     .map(n=>grab(APP, `function ${n}(`)).join('\n')
   + '\n' + grab(APP, 'const VENUES = {') + ';\n' + grab(APP, 'const US_STATE = {') + ';\n'
   + 'const CLOSELINE = {}; const getHist = () => [];\n'
-  + 'return { knownVenue, neutralVenue, postWeeksOf, forecastWx, computeEdge, classifyPrecip, VENUES, US_STATE };')();
+  + 'return { pickCity, knownVenue, neutralVenue, postWeeksOf, forecastWx, computeEdge, classifyPrecip, VENUES, US_STATE };')();
 
 /* ---- http ---- */
 async function getJSON(url, tries=4){
@@ -74,24 +74,11 @@ async function getJSON(url, tries=4){
 }
 
 /* ---- venues ---- */
-// Pick the city that is really in the venue's state or country. Never settle for a
-// namesake: Auburn, AL is not Auburn, NY, and Munich is not Munich, ND.
-const UK = ['england','scotland','wales','northern ireland'];
-function pickCity(results, state, country){
-  const c = (country||'USA').toLowerCase();
-  if(c==='usa' || c==='united states'){
-    const full = state==='DC' ? 'District of Columbia' : M.US_STATE[state];
-    return results.find(r=>r.country_code==='US' && r.admin1===full) || null;
-  }
-  if(c==='puerto rico') return results.find(r=>r.country_code==='PR') || null;   // the geocoder gives it no country name
-  const want = UK.includes(c) ? 'united kingdom' : c;
-  return results.find(r=>(r.country||'').toLowerCase()===want) || null;
-}
 const GEO = {};
 async function geocode(city, state, country){
   const k = `${city}|${state||''}|${country||''}`.toLowerCase(); if(k in GEO) return GEO[k];
   const d = await getJSON(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(city)}&count=100&language=en&format=json`);
-  const hit = pickCity(d.results||[], state, country);
+  const hit = M.pickCity(d.results||[], state, country);
   return GEO[k] = hit ? { lat:hit.latitude, lon:hit.longitude } : null;
 }
 async function venueOf(league, c, homeAb, post){
