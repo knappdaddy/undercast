@@ -1950,9 +1950,9 @@ async function buildShareImage(fontWait=20000){
     t=String(t); const set=n=>{ ctx.font=`${wt} ${n}px ${fam}`; try{ ctx.letterSpacing=(n*sp)+'px'; }catch(e){} };
     set(px); if(max){ const w=ctx.measureText(t).width; if(w>max) set(Math.max(min, Math.floor(px*max/w))); t=fitText(ctx,t,max); }
     ctx.fillStyle=color; ctx.textAlign=al; ctx.fillText(t,x,y); };
-  const big=(t,x,y,px,color,o={})=>put(t,x,y,px,color,{fam:'Archivo, "Arial Black", Inter, sans-serif',wt:800,sp:-.045,...o});
+  const big=(t,x,y,px,color,o={})=>put(t,x,y,px,color,{fam:'Archivo, "Arial Black", Inter, sans-serif',wt:800,sp:-.02,...o});
   const txt=(t,x,y,px,color,o={})=>put(t,x,y,px,color,{fam:'Inter, system-ui, -apple-system, sans-serif',wt:500,...o});
-  const width=(t,px)=>{ ctx.font=`800 ${px}px Archivo, "Arial Black", Inter, sans-serif`; try{ ctx.letterSpacing=(-.045*px)+'px'; }catch(e){} return ctx.measureText(t).width; };
+  const width=(t,px)=>{ ctx.font=`800 ${px}px Archivo, "Arial Black", Inter, sans-serif`; try{ ctx.letterSpacing=(-.02*px)+'px'; }catch(e){} return ctx.measureText(t).width; };
   const vs=g=>g.neutral?'vs':'at';
   const clock=g=>g.timeTBD ? 'Time TBD' : new Date(g.kickISO).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/New_York'})+' ET';
   const where=g=>[clock(g), g.venue||g.city].filter(Boolean).join(' · ');
