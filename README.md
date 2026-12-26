@@ -68,6 +68,13 @@ morning with `tools/season-record.mjs`. For every finished outdoor game, the too
 doesn't reach, from Open-Meteo's Single Runs API) through the app's own model functions, read straight from `index.html`, and grades the call against the pregame total.
 A week is locked once all its games are final and graded, so it doesn't change afterwards. The
 exception is a grading fix: raising `GRADER` in the tool regrades the whole season once.
+Playoff rounds and bowls are graded too, stored under `post` because ESPN restarts its week
+numbers for the postseason. The bowls and CFP are one slate, shown as one row.
+
+## Tests
+
+`node tests/postseason.test.mjs` runs the app in headless Chromium, and the record tool, against
+recorded ESPN responses (regular season and postseason, both leagues). Needs Playwright.
 
 ## Leagues
 

@@ -39,7 +39,7 @@ const ESPN = {
   cfb: 'https://site.api.espn.com/apis/site/v2/sports/football/college-football/scoreboard',
 };
 const GRADER = 2;                       // raise when a grading fix should regrade frozen weeks
-const MAXWEEK = { nfl: 18, cfb: 16 };
+const MAXWEEK = { nfl: 18, cfb: 16 };                // regular season; postseason weeks are numbered separately
 const HOURLY = 'temperature_2m,precipitation,precipitation_probability,weather_code,wind_speed_10m,wind_gusts_10m,relative_humidity_2m';
 const sleep = ms => new Promise(r=>setTimeout(r, ms));
 
@@ -53,11 +53,11 @@ function grab(src, head){
 }
 const APP = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const M = new Function(
-  ['windPenalty','precipPenalty','coldPenalty','heatPenalty','windChill','classifyPrecip','skyText','forecastWx','computeEdge']
+  ['windPenalty','precipPenalty','coldPenalty','heatPenalty','windChill','classifyPrecip','skyText','forecastWx','computeEdge','knownVenue','neutralVenue','postWeeksOf']
     .map(n=>grab(APP, `function ${n}(`)).join('\n')
   + '\n' + grab(APP, 'const VENUES = {') + ';\n' + grab(APP, 'const US_STATE = {') + ';\n'
   + 'const CLOSELINE = {}; const getHist = () => [];\n'
-  + 'return { forecastWx, computeEdge, classifyPrecip, VENUES, US_STATE };')();
+  + 'return { knownVenue, neutralVenue, postWeeksOf, forecastWx, computeEdge, classifyPrecip, VENUES, US_STATE };')();
 
 /* ---- http ---- */
 async function getJSON(url, tries=4){
@@ -92,8 +92,9 @@ async function geocode(city, state, country){
   const hit = pickCity(d.results||[], state, country);
   return GEO[k] = hit ? { lat:hit.latitude, lon:hit.longitude } : null;
 }
-async function venueOf(league, c, homeAb){
+async function venueOf(league, c, homeAb, post){
   const v = c.venue || {}, addr = v.address || {};
+  if(post && (league==='cfb' || c.neutralSite) && M.knownVenue(v.fullName)) return M.neutralVenue(v);   // bowls, Super Bowl
   if(league==='nfl' && !c.neutralSite && M.VENUES[homeAb]){
     const s = M.VENUES[homeAb];
     const roof = (v.indoor && s.roof==='open') ? 'retractable' : s.roof;
@@ -167,13 +168,14 @@ async function lineFor(league, id, kickISO, homeAb, dbg){
 }
 
 /* ---- one league-week ---- */
-async function gradeWeek(league, week){
-  const q = league==='cfb' ? `?groups=80&limit=300&seasontype=2&week=${week}&dates=${SEASON}` : `?seasontype=2&week=${week}&dates=${SEASON}`;
+async function gradeWeek(league, week, type=2, endISO=null){
+  const q = league==='cfb' ? `?groups=80&limit=300&seasontype=${type}&week=${week}&dates=${SEASON}` : `?seasontype=${type}&week=${week}&dates=${SEASON}`;
   const d = await getJSON(ESPN[league]+q);
   const evs = d.events || [];
   const now = Date.now();
   const done = ev => ev.competitions[0].status.type.state==='post' || Date.parse(ev.date) < now-3*864e5;
-  const complete = evs.length>0 && evs.every(done);
+  // Later playoff games can be added to a postseason slate, so it also has to be over on the calendar.
+  const complete = evs.length>0 && evs.every(done) && (type===2 || !endISO || Date.parse(endISO)<now);
   const games = [], skip = { notFinal:0, noLine:0, noPlace:0 };
   if(process.env.DEBUG && evs[0]){ const c0 = evs.find(e=>e.competitions[0].status.type.state==='post')?.competitions[0] || evs[0].competitions[0];
     console.log(`  [debug ${league} wk ${week}] competition keys: ${Object.keys(c0).join(',')}`);
@@ -184,7 +186,7 @@ async function gradeWeek(league, week){
     const home = c.competitors.find(x=>x.homeAway==='home') || c.competitors[0];
     const away = c.competitors.find(x=>x.homeAway==='away') || c.competitors[1];
     const homeAb = home.team.abbreviation || home.team.shortDisplayName, awayAb = away.team.abbreviation || away.team.shortDisplayName;
-    const v = await venueOf(league, c, homeAb);
+    const v = await venueOf(league, c, homeAb, type===3);
     const g = { id:ev.id, league, kickT:Date.parse(ev.date), kickISO:ev.date, away:awayAb, home:homeAb,
       line:null, final:(+home.score||0)+(+away.score||0), roof:v.roof, lat:v.lat, lon:v.lon, venue:v.name };
     if(g.roof==='open' && g.lat==null){ skip.noPlace++; console.log(`  no location: ${g.away} @ ${g.home} · ${g.venue}`); continue; }
@@ -200,7 +202,7 @@ async function gradeWeek(league, week){
   const ts = evs.map(ev=>Date.parse(ev.date)).sort((a,b)=>a-b);
   const mid = ts.length ? new Date(ts[ts.length>>1]).toISOString() : null;   // median kickoff, for calendar grouping
   if(process.env.DEBUG) console.log(`  [debug ${league} wk ${week}] events ${evs.length} · not final ${skip.notFinal} · no line ${skip.noLine} · kept ${games.length}`);
-  return { complete, events:evs.length, games, mid, skip, lastKick:ts[ts.length-1] };
+  return { complete, events:evs.length, games, mid, skip, lastKick:ts[ts.length-1], from:ts.length?new Date(ts[0]).toISOString():null, to:ts.length?new Date(ts[ts.length-1]).toISOString():null };
 }
 
 (async()=>{
@@ -210,7 +212,7 @@ async function gradeWeek(league, week){
     leagues:{ nfl:{weeks:{}}, cfb:{weeks:{}} } };
 
   // 1) collect every finished game from each week that isn't frozen yet
-  const pending = [];                                  // { league, wk, W }
+  const pending = [];                                  // { league, wk, W, post? }
   for(const league of ['nfl','cfb']){
     const cur = await getJSON(ESPN[league] + (league==='cfb' ? '?groups=80' : ''));
     const type = cur.season?.type, curWeek = cur.week?.number || 1;
@@ -221,11 +223,22 @@ async function gradeWeek(league, week){
       const W = await gradeWeek(league, wk);
       if(W.events) pending.push({ league, wk, W });
     }
+    // Postseason: kept under "post" because ESPN restarts its week numbers at 1.
+    const sameYear = cur.season?.year===SEASON;
+    if(sameYear ? type<3 : !(cur.season?.year>SEASON)) continue;
+    const cal = M.postWeeksOf(await getJSON(`${ESPN[league]}?seasontype=3&week=1&dates=${SEASON}`));   // that season's own calendar
+    for(const p of cal){
+      if(p.start && Date.parse(p.start)>Date.now()) continue;
+      const old = prev?.leagues?.[league]?.post?.[p.week];
+      if(old?.complete && prev.grader===GRADER){ (out.leagues[league].post ||= {})[p.week] = old; continue; }   // frozen
+      const W = await gradeWeek(league, p.week, 3, p.end);
+      if(W.games.length) pending.push({ league, wk:p.week, W, post:p.label });
+    }
   }
   console.log(`${pending.length} league-weeks to grade\n`);
 
   // 2) grade
-  for(const {league, wk, W} of pending){
+  for(const {league, wk, W, post} of pending){
       const outdoor = W.games.filter(g=>g.roof==='open' && g.lat!=null && g.line!=null);
       const calls = []; let graded = 0, noWx = 0;
       const wxs = new Array(outdoor.length); let next = 0;
@@ -250,10 +263,11 @@ async function gradeWeek(league, week){
       const { noLine, noPlace } = W.skip;
       const missing = noLine + noPlace + noWx;
       const complete = W.complete && (!missing || Date.now()-W.lastKick > 14*864e5);
-      out.leagues[league].weeks[wk] = { complete, mid:W.mid, games:W.games.length, outdoor:outdoor.length,
+      const dest = post ? (out.leagues[league].post ||= {}) : out.leagues[league].weeks;
+      dest[wk] = { ...(post ? { label:post, from:W.from, to:W.to } : {}), complete, mid:W.mid, games:W.games.length, outdoor:outdoor.length,
         graded, noWx, noLine, noPlace, calls };
       const rec = calls.reduce((a,c)=>(a[c.result]++,a), {W:0,L:0,P:0});
-      console.log(`${league.toUpperCase()} wk ${String(wk).padStart(2)} ${complete?'final  ':'partial'}  games ${String(W.games.length).padStart(3)}  outdoor ${String(outdoor.length).padStart(3)}  graded ${String(graded).padStart(3)}${missing?` (missing: ${noLine} line, ${noPlace} place, ${noWx} wx)`:''}  calls ${calls.length}  ${rec.W}-${rec.L}-${rec.P}`);
+      console.log(`${league.toUpperCase()} ${post || 'wk '+String(wk).padStart(2)} ${complete?'final  ':'partial'}  games ${String(W.games.length).padStart(3)}  outdoor ${String(outdoor.length).padStart(3)}  graded ${String(graded).padStart(3)}${missing?` (missing: ${noLine} line, ${noPlace} place, ${noWx} wx)`:''}  calls ${calls.length}  ${rec.W}-${rec.L}-${rec.P}`);
       calls.forEach(c=>console.log(`      ${c.result}  ${(c.away+' @ '+c.home).padEnd(16)} line ${String(c.line).padStart(5)} final ${String(c.final).padStart(3)}  pen ${c.pen.toFixed(1)} ${c.driver}${c.strong?' (strong)':''}  · ${c.wind} mph ${c.tempF}° ${c.precip} · ${c.src}`));
   }
   // keep weeks in numeric order in the file
@@ -262,7 +276,7 @@ async function gradeWeek(league, week){
 
   // season totals in the log
   for(const league of ['nfl','cfb']){
-    const all = Object.values(out.leagues[league].weeks).flatMap(w=>w.calls);
+    const all = [...Object.values(out.leagues[league].weeks), ...Object.values(out.leagues[league].post||{})].flatMap(w=>w.calls);
     const t = all.reduce((a,c)=>(a[c.result]++,a), {W:0,L:0,P:0});
     console.log(`\n${league.toUpperCase()} season: ${t.W}-${t.L}-${t.P}` + (t.W+t.L ? `  (${(t.W/(t.W+t.L)*100).toFixed(1)}%)` : ''));
   }

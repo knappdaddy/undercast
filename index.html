@@ -154,6 +154,9 @@ main{padding:.4rem 1rem 3rem}
 .chip.snow.act{background:#1c2434;border-color:#33415c;color:#cfe0ff}
 .chip.indoor{background:var(--panel2);color:var(--dim)}
 .wx.tap{cursor:pointer}
+.sharebtn{width:100%;margin:0 0 .8rem;padding:.7rem;border-radius:11px;border:1px solid #1c5a4a;background:#0f1f1c;
+  color:var(--under);font:700 .8rem Inter,sans-serif;cursor:pointer}
+.share-img{display:block;width:100%;max-height:62vh;object-fit:contain;border-radius:12px;border:1px solid var(--line2);margin-bottom:.8rem}
 .chip.hr{background:transparent;border-color:var(--line2);color:var(--acc)}
 .hw-head,.hw-row{display:grid;grid-template-columns:1.6fr .6fr .8fr 1.5fr 1.2fr;align-items:center;gap:.3rem;
   padding:.42rem .3rem;font-size:.8rem}
@@ -457,7 +460,7 @@ main{padding:.4rem 1rem 3rem}
         </div>
       </div>
       <div class="hd-r">
-        <label class="wk wkpick" id="wkChip">Wk <b id="wkNum">–</b> · <b id="wkSeason">–</b><i class="wkcar">▾</i>
+        <label class="wk wkpick" id="wkChip"><span id="wkPre">Wk </span><b id="wkNum">–</b><span id="wkYr"> · </span><b id="wkSeason">–</b><i class="wkcar">▾</i>
           <select id="weekSel" aria-label="Change week" onchange="setWeek(this.value)"></select></label>
         <button class="iconbtn" id="refreshBtn" title="Refresh" onclick="loadData()">⟳</button>
         <button class="iconbtn" title="Settings" onclick="openSettings()">⚙</button>
@@ -498,6 +501,7 @@ main{padding:.4rem 1rem 3rem}
           <option value="time">Sort: Kickoff</option>
         </select>
       </div>
+      <button class="sharebtn" id="shareBtn" hidden onclick="quickShare()">Share today's unders</button>
       <div id="trackRec"></div>
       <div id="gameList"></div>
       <div class="disc">
@@ -512,6 +516,7 @@ main{padding:.4rem 1rem 3rem}
       <h2 class="sec-h">🔒 Weather Locks</h2>
       <p class="sec-sub">The individual unders where the weather model most disagrees with the
         book. Ranked by model conviction — the bigger the gap, the stronger the lean.</p>
+      <button class="sharebtn" id="shareBtn2" hidden onclick="quickShare()">Share today's unders</button>
       <div id="lockList"></div>
 
       <h2 class="sec-h" style="margin-top:1.4rem">🎯 Model Parlays</h2>
@@ -683,6 +688,20 @@ main{padding:.4rem 1rem 3rem}
   <div class="foot">
     UnderCast · Weather-adjusted NFL totals model<br>
     Model estimates for entertainment · Not affiliated with any sportsbook · 21+ · 1-800-GAMBLER
+  </div>
+</div>
+
+<!-- SHARE SHEET -->
+<div class="modal" id="shareModal" onclick="if(event.target===this)closeShare()">
+  <div class="sheet">
+    <h3>Share the day's unders</h3>
+    <p class="sh-sub" id="shareSub"></p>
+    <img id="shareImg" class="share-img" alt="The day's weather unders" hidden>
+    <div class="sheet-btns">
+      <button class="btn-clear" onclick="closeShare()">Close</button>
+      <button class="btn-clear" id="shareSave" onclick="saveShare()">Save image</button>
+      <button class="btn-save" id="shareGo" onclick="sendShare()" hidden>Share</button>
+    </div>
   </div>
 </div>
 
@@ -937,19 +956,43 @@ async function attachLiveWeather(games){
   });
 }
 
+// A stadium in VENUES by its name (letters only), for games away from the home team's own field.
+function knownVenue(name){
+  const n = s => String(s||'').toLowerCase().replace(/[^a-z]/g,'');
+  return n(name) ? Object.values(VENUES).find(v=>n(v.name)===n(name)) || null : null;
+}
+// Where a POSTSEASON neutral-site or bowl game is really played. A stadium we know
+// brings its own roof and coordinates; any other uses ESPN's indoor flag, and
+// attachGeo finds its city.
+function neutralVenue(venue){
+  const v = venue||{}, a = v.address||{}, k = knownVenue(v.fullName);
+  if(k) return {...k, name:v.fullName, roof: v.indoor && k.roof==='open' ? 'retractable' : k.roof};
+  return {roof: v.indoor?'dome':'open', name:v.fullName||'', lat:null, lon:null,
+    city: a.city ? a.city + (a.state ? ', '+a.state : '') : ''};
+}
+// Playoff rounds and bowls: show the date too, and don't invent a time ESPN hasn't set.
+function fmtPostKick(iso, timeSet){
+  const o = {weekday:'short',month:'short',day:'numeric',timeZone:'America/New_York'};
+  try{ return timeSet===false ? new Date(iso).toLocaleDateString('en-US',o) + ' · time TBD'
+    : new Date(iso).toLocaleString('en-US',{...o,hour:'numeric',minute:'2-digit'}) + ' ET'; }catch(e){ return ''; }
+}
+const seasonTypeOf = (d, dflt) => (d.season && +d.season.type) || dflt || 2;
+
 function buildGamesFromESPN(d){
+  const post = seasonTypeOf(d)===3;
   return (d.events||[]).map(ev=>{
     const c = ev.competitions[0];
     const home = c.competitors.find(x=>x.homeAway==='home') || c.competitors[0];
     const away = c.competitors.find(x=>x.homeAway==='away') || c.competitors[1];
     const homeAb = home.team.abbreviation, awayAb = away.team.abbreviation;
-    const v = VENUES[homeAb] || {roof:'open', name:(c.venue&&c.venue.fullName)||'', city:'', lat:null, lon:null};
+    const v = post && (c.neutralSite || !VENUES[homeAb]) ? neutralVenue(c.venue)
+      : {...(VENUES[homeAb] || {roof:'open', name:(c.venue&&c.venue.fullName)||'', city:'', lat:null, lon:null})};
     if(c.venue && c.venue.indoor && v.roof==='open') v.roof = 'retractable';
     const odds = c.odds && c.odds[0];
     const total = odds && odds.overUnder!=null ? +odds.overUnder : null;
     const st = c.status.type.state; // pre | in | post
     const g = {
-      id: ev.id, league:'nfl', kickISO: ev.date, kick: fmtKick(ev.date), kickSort: new Date(ev.date).getTime(),
+      id: ev.id, league:'nfl', kickISO: ev.date, kick: post ? fmtPostKick(ev.date, c.timeValid) : fmtKick(ev.date), ...(post && c.timeValid===false ? {timeTBD:true} : {}), kickSort: new Date(ev.date).getTime(),
       away: away.team.displayName, home: home.team.displayName, awayAb, homeAb,
       venue: v.name, city: v.city, roof: v.roof, lat: v.lat, lon: v.lon,
       marketTotal: total, liveTotal: total, espnTotal: total,   // espnTotal = closing line for grading finals
@@ -1032,8 +1075,13 @@ function hourlyWindow(H, kickT, durMin){
 }
 
 async function attachWeather(games){
-  const pastDays = isPastWeek() ? 16 : 3;          // light for the live slate; deeper only for grading old weeks
+  const weekPast = isPastWeek() ? 16 : 3;          // light for the live slate; deeper only for grading old weeks
   await pool(games, 4, async g=>{
+    // The bowls are one slate lasting over a month, so reach back as far as each game needs.
+    const pastDays = STYPE===3
+      ? Math.min(92, Math.max(weekPast, Math.ceil((Date.now()-Date.parse(g.kickISO))/864e5)+1)) : weekPast;
+    if(STYPE===3 && g.roof==='open' && (g.lat==null || g.timeTBD)){   // stadium or kickoff not set yet
+      g.weather = {unknown:true, sky:'Forecast unavailable'}; return; }
     if(g.roof!=='open' || g.lat==null){ g.weather = {indoorNeutral:true}; return; }
     const ck = g.id+'@'+String(g.kickISO||'').slice(0,13);
     try{
@@ -1118,24 +1166,26 @@ async function applyOddsAPI(games){
 /* ---------- COLLEGE FOOTBALL ---------- */
 function rankOf(cmp){ const r = cmp.curatedRank && cmp.curatedRank.current; return (r && r<=25) ? r : null; }
 function buildGamesFromCFB(d){
+  const post = seasonTypeOf(d)===3;
   return (d.events||[]).map(ev=>{
     const c = ev.competitions[0];
     const home = c.competitors.find(x=>x.homeAway==='home') || c.competitors[0];
     const away = c.competitors.find(x=>x.homeAway==='away') || c.competitors[1];
     const venue = c.venue || {};
-    const roof = venue.indoor ? 'dome' : 'open';
+    const nv = post ? neutralVenue(venue) : null;      // bowls: NFL stadiums bring their own roof + coordinates
+    const roof = nv ? nv.roof : venue.indoor ? 'dome' : 'open';
     const addr = venue.address || {};
     const city = addr.city ? (addr.city + (addr.state ? ', ' + addr.state : '')) : '';
     const odds = c.odds && c.odds[0];
     const total = odds && odds.overUnder!=null ? +odds.overUnder : null;
     const st = c.status.type.state;
     const g = {
-      id: ev.id, league:'cfb', kickISO: ev.date, kick: fmtKick(ev.date), kickSort: new Date(ev.date).getTime(),
+      id: ev.id, league:'cfb', kickISO: ev.date, kick: post ? fmtPostKick(ev.date, c.timeValid) : fmtKick(ev.date), ...(post && c.timeValid===false ? {timeTBD:true} : {}), kickSort: new Date(ev.date).getTime(),
       away: away.team.displayName, home: home.team.displayName,
       awayAb: away.team.abbreviation || away.team.shortDisplayName,
       homeAb: home.team.abbreviation || home.team.shortDisplayName,
       awayRank: rankOf(away), homeRank: rankOf(home),
-      venue: venue.fullName || '', city, roof, lat:null, lon:null,
+      venue: venue.fullName || '', city, roof, lat: nv ? nv.lat : null, lon: nv ? nv.lon : null,
       marketTotal: total, liveTotal: total, espnTotal: total,
       book: odds && odds.provider ? odds.provider.name : 'Consensus', weather:null,
       live: { state:st, period:c.status.period, clock:c.status.displayClock, homeScore:home.score, awayScore:away.score }
@@ -1233,14 +1283,61 @@ function sampleGames(){
 }
 
 /* ---------- STATE ---------- */
-const STATE = { games:[], live:false, loading:true, err:null, week:null, season:null };
+const STATE = { games:[], live:false, loading:true, err:null, week:null, season:null, stype:2 };
 let MODE='live', TAB='games', LEAGUE='nfl', CONF='80';
 let FILTER='all';   // stat-tile filter: all | unders | strong   // one always-live board (no pre/live toggle)
-let WEEK=null, CURWEEK=null, SEASON_YR=2026;                 // NFL week selector (null = current/upcoming)
+let WEEK=null, CURWEEK=null, SEASON_YR=2026;                 // week selector (null = current/upcoming)
+// ESPN numbers weeks separately for each season type (2 = regular, 3 = postseason),
+// so a week is only identified by the pair: postseason week 1 is not Week 1.
+let STYPE=2, CURSTYPE=2;
+const REG_WEEKS = {nfl:18, cfb:16};
+// Only until ESPN's own calendar has loaded. The calendar is what counts: the Super Bowl
+// was week 5 (after the Pro Bowl) in 2025 and is week 4 in 2026.
+const POST_WEEKS = {
+  nfl:[{type:3,week:1,label:'Wild Card'},{type:3,week:2,label:'Divisional'},
+       {type:3,week:3,label:'Conf. Champs'},{type:3,week:4,label:'Super Bowl'}],
+  cfb:[{type:3,week:1,label:'Bowls & CFP'}] };
+const POSTCAL = {};                                          // league -> postseason weeks from ESPN's calendar
+function postWeeksOf(d){
+  const cal = (d.leagues && d.leagues[0] && d.leagues[0].calendar) || [];
+  const post = cal.find(x=>x && +x.value===3);
+  const name = l => l==='Bowls' ? 'Bowls & CFP' : String(l||'').replace(/ Round$/,'').replace('Conference Championships','Conf. Champs');
+  // College week 999 ("CFP") only repeats playoff games already in "Bowls" → skip it. No weather call for a Pro Bowl.
+  return ((post && post.entries) || []).filter(e=>+e.value>0 && +e.value<100 && !/pro bowl|all.?star/i.test(e.label||''))
+    .map(e=>({type:3, week:+e.value, label:name(e.label), start:e.startDate, end:e.endDate}));
+}
+const slateOrd = (type, week) => type*1e4 + week;
+function slates(){                                           // every pickable week, in playing order
+  const cur = CURWEEK||WEEK||1, max = CURSTYPE===2 ? Math.max(REG_WEEKS[LEAGUE], cur) : REG_WEEKS[LEAGUE], out = [];
+  for(let w=1; w<=max; w++) out.push({type:2, week:w, label:`Week ${w}`});
+  out.push(...(POSTCAL[LEAGUE] || POST_WEEKS[LEAGUE]));
+  if(!out.some(x=>x.type===CURSTYPE && x.week===cur)) out.push({type:CURSTYPE, week:cur, label:weekName(CURSTYPE, cur)});
+  return out.sort((a,b)=>slateOrd(a.type,a.week)-slateOrd(b.type,b.week));
+}
+function weekName(type, week){
+  if(type===2 || week==null) return `Week ${week ?? '–'}`;
+  const p = type===3 && (POSTCAL[LEAGUE] || POST_WEEKS[LEAGUE]).find(x=>x.week===week);
+  return p ? p.label : `${type===1?'Preseason':type===3?'Postseason':'Offseason'} ${week}`;
+}
+const slateQuery = (type, week) => `seasontype=${type}&week=${week}&dates=${SEASON_YR}`;
+// The next slate with games after a finished one. Steps over weeks ESPN has nothing
+// for (college week 16, or the gap before the bowls), and from the last regular week
+// into the postseason. Returns null to stay where we are.
+async function nextSlate(d, base, build, ms){
+  const at = slateOrd(seasonTypeOf(d), (d.week && d.week.number) || 1);
+  for(const s of slates().filter(x=>slateOrd(x.type,x.week)>at).slice(0,3)){
+    try{ const dn = await fetchJSON(base + slateQuery(s.type, s.week), ms), games = build(dn);
+      if(games.length) return {d:dn, games};
+      if((dn.events||[]).length) return null;                // games exist, just none in this conference
+    }catch(e){ return null; }
+  }
+  return null;
+}
 
 let LOAD_WATCHDOG=null, FIRST_LOAD=true, LOAD_SEQ=0;   // LOAD_SEQ: newest load wins
 function setLoading(on){
   STATE.loading = on;
+  if(on) updateShareBtn();                                // no share button while there's nothing to share
   const ds = document.getElementById('dstat'), rb = document.getElementById('refreshBtn');
   if(on){ ds.className='dstat load'; document.getElementById('dstatTxt').textContent='Loading live data…'; rb.classList.add('spin'); }
   else { rb.classList.remove('spin'); FIRST_LOAD=false; }   // after the first load completes, the big banner never shows again
@@ -1276,53 +1373,34 @@ async function loadData(){
   STATE.games = [];
   setLoading(true); renderSkeleton();
   try{
-    let games;
-    if(LEAGUE==='cfb'){
-      const base = `${CFB_URL}?groups=${CONF==='top25'?'80':CONF}&limit=200`;
-      const rank = gs => CONF==='top25' ? gs.filter(g=>g.awayRank || g.homeRank) : gs;
-      const explicit = WEEK!=null;
-      let d = await fetchJSON(base + (explicit?`&seasontype=2&week=${WEEK}&dates=${SEASON_YR}`:''), 10000);
-      if(stale()) return;
-      games = rank(buildGamesFromCFB(d));
-      if(!explicit){
-        SEASON_YR = (d.season && d.season.year) || SEASON_YR;
-        const done = games.length && games.every(g=>g.live && g.live.state==='post');
-        if(done){
-          const nextWk = (d.week && d.week.number || 1) + 1;
-          try{ const dn = await fetchJSON(`${base}&seasontype=2&week=${nextWk}&dates=${SEASON_YR}`, 10000);
-            const gn = rank(buildGamesFromCFB(dn)); if(gn.length){ d=dn; games=gn; } }catch(e){}
-        }
+    const cfb = LEAGUE==='cfb', ms = cfb ? 10000 : 9000;
+    const base = cfb ? `${CFB_URL}?groups=${CONF==='top25'?'80':CONF}&limit=200` : ESPN_URL;
+    const qbase = base + (cfb ? '&' : '?');
+    const build = !cfb ? buildGamesFromESPN : x => { const gs = buildGamesFromCFB(x);
+      return CONF==='top25' ? gs.filter(g=>g.awayRank || g.homeRank) : gs; };
+    const explicit = WEEK!=null;   // user picked a week → honor it; else discover the current slate
+    let d = await fetchJSON(explicit ? qbase + slateQuery(STYPE, WEEK) : base, ms);
+    if(stale()) return;
+    let games = build(d);
+    if(!explicit){
+      // Default to the UPCOMING slate: if ESPN's current week is already fully
+      // final (e.g., once the Monday night game ends), jump to the next week.
+      SEASON_YR = (d.season && d.season.year) || SEASON_YR;
+      const post = postWeeksOf(d); if(post.length) POSTCAL[LEAGUE] = post;
+      if(games.length && games.every(g=>g.live && g.live.state==='post')){
+        const nx = await nextSlate(d, qbase, build, ms);
         if(stale()) return;
-        CURWEEK = d.week && d.week.number; WEEK = CURWEEK;
+        if(nx){ d = nx.d; games = nx.games; }
       }
-      if(!games.length) throw new Error('no games');
-      STATE.week = d.week && d.week.number; STATE.season = d.season && d.season.year;
-      SEASON_YR = STATE.season || SEASON_YR;
-      await attachGeo(games);
-      await attachWeather(games);
-    } else {
-      const explicit = WEEK!=null;   // user picked a week → honor it; else discover the current slate
-      let d = await fetchJSON(ESPN_URL + (explicit ? `?seasontype=2&week=${WEEK}&dates=${SEASON_YR}` : ''), 9000);
-      if(stale()) return;
-      games = buildGamesFromESPN(d);
-      if(!explicit){
-        // Default to the UPCOMING slate: if ESPN's current week is already fully
-        // final (e.g., once the Monday night game ends), jump to the next week.
-        SEASON_YR = (d.season && d.season.year) || SEASON_YR;
-        const done = games.length && games.every(g=>g.live && g.live.state==='post');
-        if(done){
-          const nextWk = (d.week && d.week.number || 1) + 1;
-          try{ const dn = await fetchJSON(ESPN_URL+`?seasontype=2&week=${nextWk}&dates=${SEASON_YR}`, 9000);
-            const gn = buildGamesFromESPN(dn); if(gn.length){ d=dn; games=gn; } }catch(e){}
-        }
-        if(stale()) return;
-        CURWEEK = d.week && d.week.number; WEEK = CURWEEK;
-      }
-      if(!games.length) throw new Error('no games');
-      STATE.week = d.week && d.week.number; STATE.season = d.season && d.season.year;
-      SEASON_YR = STATE.season || SEASON_YR;
-      await attachWeather(games);
+      CURWEEK = d.week && d.week.number; WEEK = CURWEEK;
+      CURSTYPE = STYPE = seasonTypeOf(d);
     }
+    // A playoff round without games yet (or a conference with no bowl team) is simply empty.
+    if(!games.length && STYPE!==3) throw new Error('no games');
+    STATE.week = (d.week && d.week.number) ?? WEEK; STATE.season = (d.season && d.season.year) || SEASON_YR; STATE.stype = STYPE;
+    SEASON_YR = STATE.season || SEASON_YR;
+    if(cfb || STYPE===3) await attachGeo(games);
+    await attachWeather(games);
     try{ await applyOddsAPI(games); }catch(e){ /* keep consensus totals */ }
     try{ await attachLiveStats(games); await attachLiveWeather(games); LAST_STATS=Date.now(); }catch(e){ /* trend strip just won't show */ }
     if(stale()) return;
@@ -1332,7 +1410,7 @@ async function loadData(){
     STATE.games = LEAGUE==='cfb' ? sampleCFB() : sampleGames();
     seedDemoBooks(STATE.games);
     if(CURWEEK==null) CURWEEK=2; if(WEEK==null) WEEK=2;      // demo: pretend it's Week 2
-    STATE.live=false; STATE.err=e.message; STATE.week=WEEK; STATE.season=2026;
+    STATE.live=false; STATE.err=e.message; STATE.week=WEEK; STATE.stype=STYPE; STATE.season=2026;
   }
   setLoading(false);
   STATE.games.forEach(recordTotal); captureCloseLines(STATE.games);
@@ -1499,13 +1577,12 @@ function moveLog(g){
     <div class="forecast">Recorded on this device while the app was open — not the full market history.</div>`;
 }
 
-const isPastWeek = () => WEEK && CURWEEK && WEEK<CURWEEK;
+const isPastWeek = () => WEEK && CURWEEK && slateOrd(STYPE,WEEK)<slateOrd(CURSTYPE,CURWEEK);
 async function refreshLiveData(){
   if(isPastWeek()) return;                    // a finished week never changes — nothing to refresh
   const seq = LOAD_SEQ, lg = LEAGUE;          // if a new load starts mid-tick, drop this tick's data
-  const wkq = WEEK ? `&seasontype=2&week=${WEEK}&dates=${SEASON_YR}` : '';
-  const url = LEAGUE==='cfb' ? `${CFB_URL}?groups=${CONF==='top25'?'80':CONF}&limit=200${wkq}`
-    : ESPN_URL + (WEEK ? `?seasontype=2&week=${WEEK}&dates=${SEASON_YR}` : '');
+  const url = LEAGUE==='cfb' ? `${CFB_URL}?groups=${CONF==='top25'?'80':CONF}&limit=200${WEEK ? '&'+slateQuery(STYPE, WEEK) : ''}`
+    : ESPN_URL + (WEEK ? '?'+slateQuery(STYPE, WEEK) : '');
   const d = await fetchJSON(url, 9000);
   if(seq!==LOAD_SEQ || lg!==LEAGUE || STATE.loading) return;
   const fresh = LEAGUE==='cfb' ? buildGamesFromCFB(d) : buildGamesFromESPN(d);
@@ -1610,7 +1687,7 @@ function setLeague(l){
   document.getElementById('lCFB').classList.toggle('on', l==='cfb');
   document.getElementById('confbar').style.display = l==='cfb' ? 'flex' : 'none';
   document.getElementById('sortSel').value = 'edge';
-  WEEK=null; CURWEEK=null; FILTER='all';        // each league has its own week numbering
+  WEEK=null; CURWEEK=null; STYPE=CURSTYPE=2; FILTER='all';        // each league has its own week numbering
   renderConfBar();
   loadData();
 }
@@ -1619,16 +1696,19 @@ function renderWeekBar(){
   const sel=document.getElementById('weekSel'), chip=document.getElementById('wkChip');
   if(!sel||!chip) return;
   chip.classList.remove('off'); sel.disabled = false;
-  const cur=CURWEEK||WEEK||1, max=Math.max(LEAGUE==='cfb'?16:18, cur);
-  const sig=`${LEAGUE}:${cur}:${WEEK||cur}`; if(sel.dataset.sig===sig) return; sel.dataset.sig=sig;
-  let html='';
-  for(let w=1; w<=max; w++){
-    const tag = w===cur ? ' — this week' : w<cur ? ' — final' : '';
-    html += `<option value="${w}"${w===(WEEK||cur)?' selected':''}>Week ${w}${tag}</option>`;
-  }
-  sel.innerHTML=html;
+  const cur=CURWEEK||WEEK||1, sel1=WEEK||cur, list=slates();
+  const sig=`${LEAGUE}:${CURSTYPE}:${cur}:${STYPE}:${sel1}:${list.length}`; if(sel.dataset.sig===sig) return; sel.dataset.sig=sig;
+  const now = slateOrd(CURSTYPE, cur);
+  sel.innerHTML = list.map(s=>{
+    const o = slateOrd(s.type, s.week);
+    const tag = o===now ? (s.type===3 && LEAGUE==='cfb' ? ' — now' : ' — this week') : o<now ? ' — final' : '';
+    return `<option value="${s.type}:${s.week}"${s.type===STYPE && s.week===sel1?' selected':''}>${s.label}${tag}</option>`;
+  }).join('');
 }
-function setWeek(v){ const w=+v; if(w===WEEK) return; WEEK=w; loadData(); }
+function setWeek(v){
+  const [t,w] = String(v).includes(':') ? v.split(':').map(Number) : [2, +v];
+  if(w===WEEK && t===STYPE) return; WEEK=w; STYPE=t; loadData();
+}
 function setConf(id){ if(id===CONF) return; CONF=id; renderConfBar(); loadData(); }
 function cycleConf(dir){
   const i = CONFERENCES.findIndex(c=>c.id===CONF);
@@ -1728,8 +1808,208 @@ function openWx(id){
     <div class="sheet-btns"><button class="btn-clear" onclick="closeWx()">Close</button></div>`;
   document.getElementById('wxModal').classList.add('open');
 }
+/* ---------- SHARE: the day's weather unders as one image ---------- */
+const SHARE_MAX = 6;
+const etDay = t => new Date(t).toLocaleDateString('en-CA',{timeZone:'America/New_York'});
+// Upcoming weather unders for today (ET), or for the next day that has some.
+// Real games only: nothing to share while loading or on the made-up sample slate.
+function shareSlate(){
+  if(!STATE.live || STATE.loading) return { games:[], label:'' };
+  const all = evaluated().filter(g=>g.e.lean==='under' && (!g.live || g.live.state==='pre'));
+  if(!all.length) return { games:[], label:'' };
+  const dayOf = g => etDay(g.kickISO);
+  const days = [...new Set(all.map(dayOf))].sort(), today = etDay(Date.now());
+  const day = days.find(d=>d>=today) || days[0];
+  const games = all.filter(g=>dayOf(g)===day).sort((a,b)=>b.e.penalty-a.e.penalty);
+  const label = new Date(games[0].kickISO).toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric',timeZone:'America/New_York'});
+  return { games, label, today: day===today };
+}
+function updateShareBtn(){
+  const {games, today} = shareSlate();
+  ['shareBtn','shareBtn2'].forEach(id=>{ const b=document.getElementById(id); if(!b) return;
+    b.hidden = !games.length;
+    if(games.length) b.textContent = `Share ${today?"today's":'the next'} ${games.length===1?'weather under':games.length+' weather unders'} ↗`; });
+  if(games.length) warmShare();
+}
+// The two biggest weather factors, short enough to fit next to the sparkline.
+function shareDrivers(g){
+  const w=g.weather||{}, c=g.e.comps||{};
+  const lab = { precip:`${w.precipIntensity} ${w.precipType}`, wind:`${w.windMph} mph wind`,
+    cold:`feels ${g.e.feelsF}°`, heat:`${w.tempF}°F heat` };
+  return Object.entries(c).filter(([,v])=>v>0).sort((x,y)=>y[1]-x[1]).slice(0,2).map(([k])=>lab[k]).join('  ·  ');
+}
+function fitText(ctx, t, max){ if(ctx.measureText(t).width<=max) return t;
+  while(t.length>1 && ctx.measureText(t+'…').width>max) t=t.slice(0,-1); return t+'…'; }
+function drawSpark(ctx, g, x, y, w, h){
+  let pts = getHist(g.id).map(p=>({v:p.v, m:p.m ?? null}));
+  const cur = g.e.market;
+  if(pts.length<2) pts = [{v:cur, m:g.e.adjusted},{v:cur, m:g.e.adjusted}];
+  const vals = pts.flatMap(p=>p.m!=null?[p.v,p.m]:[p.v]);
+  let lo=Math.min(...vals), hi=Math.max(...vals); if(hi-lo<2){ const mid=(hi+lo)/2; lo=mid-1; hi=mid+1; }
+  const X=i=>x+i/(pts.length-1)*w, Y=v=>y+4+(hi-v)/(hi-lo)*(h-8);
+  const trace=key=>{ const seg=[]; pts.forEach((p,i)=>{ const v=p[key]; if(v==null) return;
+      if(seg.length) seg.push([X(i), seg[seg.length-1][1]]); seg.push([X(i), Y(v)]); }); return seg; };
+  const stroke=(seg,color,dash)=>{ if(seg.length<2) return; ctx.beginPath(); seg.forEach(([a,b],i)=> i?ctx.lineTo(a,b):ctx.moveTo(a,b));
+    ctx.setLineDash(dash); ctx.strokeStyle=color; ctx.lineWidth=3; ctx.lineJoin='round'; ctx.lineCap='round'; ctx.stroke(); ctx.setLineDash([]); };
+  const book=trace('v'), model=trace('m');
+  stroke(book,'#aab4c8',[]); stroke(model,'#2dd4a7',[8,7]);
+  const dot=(p,c)=>{ ctx.fillStyle=c; ctx.beginPath(); ctx.arc(p[0],p[1],5,0,7); ctx.fill(); };
+  if(model.length) dot(model[model.length-1],'#2dd4a7');
+  dot(book[book.length-1],'#f1f4f9');
+}
+// The app's mark: blue-to-green rounded tile with the cloud-and-down-arrow icon.
+function drawLogo(ctx, x, y, size){
+  const r=size*0.27, g=ctx.createLinearGradient(x,y,x+size,y+size);
+  g.addColorStop(0,'#3d7dff'); g.addColorStop(1,'#2dd4a7');
+  ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+size,y,x+size,y+size,r); ctx.arcTo(x+size,y+size,x,y+size,r);
+  ctx.arcTo(x,y+size,x,y,r); ctx.arcTo(x,y,x+size,y,r); ctx.closePath(); ctx.fillStyle=g; ctx.fill();
+  ctx.save(); const k=size*0.6/24; ctx.translate(x+(size-24*k)/2, y+(size-24*k)/2); ctx.scale(k,k);
+  ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.lineCap='round'; ctx.lineJoin='round';
+  ['M6 15.5a4 4 0 0 1 .7-7.94 5 5 0 0 1 9.5-1.06A3.5 3.5 0 0 1 18 15.5','M12 9.5v8','M8.5 14l3.5 3.5 3.5-3.5']
+    .forEach(d=>ctx.stroke(new Path2D(d)));
+  ctx.restore();
+}
+// One typeface (Inter) on a strict scale; the condensed face only in the wordmark.
+// Colour: white for the book, green for our number and the edge, greys for the rest.
+async function buildShareImage(fontWait=20000){
+  // Read the slate and league up front: both can change while the fonts load.
+  const {games, label} = shareSlate(), league = LEAGUE==='cfb'?'College':'NFL';
+  if(!games.length) throw new Error('no weather unders to share');
+  const show = games.slice(0, SHARE_MAX), more = games.length-show.length;
+  const W=1080, PAD=56, IPAD=28, TOP=292, HEADROW=60, ROW=150;
+  const panelH = HEADROW + show.length*ROW;
+  const H = TOP + panelH + (more?56:0) + 168;
+  try{ await Promise.race([new Promise(res=>setTimeout(res, fontWait)), Promise.all(['700 40px "Barlow Condensed"','400 22px Inter','500 22px Inter','600 40px Inter','700 40px Inter']
+    .map(f=>document.fonts.load(f)))]); }catch(e){}
+  const cv=document.createElement('canvas'); cv.width=W; cv.height=H;
+  const ctx=cv.getContext('2d');
+  const IN='Inter, system-ui, -apple-system, sans-serif';
+  const C={ bg:'#0b0f17', panel:'#111723', rule:'rgba(255,255,255,.07)', txt:'#f1f4f9', sub:'#8b95a9', faint:'#5d6880', green:'#2dd4a7' };
+  const font=(wt,px)=>{ ctx.font=`${wt} ${px}px ${IN}`; };
+  const track=px=>{ try{ ctx.letterSpacing=px+'px'; }catch(e){} };
+  const rr=(x,y,w,h,r)=>{ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+    ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); };
+  ctx.fillStyle=C.bg; ctx.fillRect(0,0,W,H);
+  ctx.textBaseline='alphabetic';
+  // header: logo lockup left, date right
+  drawLogo(ctx, PAD, 56, 52);
+  ctx.font='700 40px "Barlow Condensed", "Arial Narrow", sans-serif'; track(1);
+  ctx.fillStyle=C.txt; ctx.fillText('UNDER', PAD+68, 96);
+  const uw=ctx.measureText('UNDER').width; ctx.fillStyle=C.green; ctx.fillText('CAST', PAD+68+uw+1, 96); track(0);
+  font(500,22); ctx.fillStyle=C.sub; ctx.textAlign='right';
+  ctx.fillText(`${label}  ·  ${league}`, W-PAD, 90); ctx.textAlign='left';
+  // title
+  font(600,54); track(-1); ctx.fillStyle=C.txt;
+  ctx.fillText(`${games.length} weather under${games.length===1?'':'s'}`, PAD, 196); track(0);
+  font(400,24); ctx.fillStyle=C.sub;
+  ctx.fillText('The book’s total vs. our number, biggest weather edge first.', PAD, 238);
+  // table panel
+  rr(PAD-IPAD+8, TOP, W-2*(PAD-IPAD+8), panelH, 24); ctx.fillStyle=C.panel; ctx.fill();
+  ctx.strokeStyle=C.rule; ctx.lineWidth=2; ctx.stroke();
+  const GX=PAD+8, SX=566, SW=176, BR=884, OR=W-PAD-8;
+  font(600,16); track(1.5); ctx.fillStyle=C.faint;
+  ctx.fillText('GAME', GX, TOP+38); ctx.fillText('LINE MOVE', SX, TOP+38);
+  ctx.textAlign='right'; ctx.fillText('BOOK', BR, TOP+38); ctx.fillStyle=C.green; ctx.fillText('OURS', OR, TOP+38);
+  ctx.textAlign='left'; track(0);
+  show.forEach((g,i)=>{
+    const y = TOP + HEADROW + i*ROW;
+    ctx.strokeStyle=C.rule; ctx.lineWidth=2; ctx.beginPath(); ctx.moveTo(PAD-IPAD+8, y); ctx.lineTo(W-PAD+IPAD-8, y); ctx.stroke();
+    // matchup: teams in white, "@" in grey
+    // (a team with no abbreviation shows its full name: shrink the line to stay clear of the sparkline)
+    font(600,36); track(-0.5);
+    const room=SX-GX-32-(g.e.penalty>=2.5?95:0), full=ctx.measureText(`${g.awayAb} @ ${g.homeAb}`).width;
+    if(full>room) font(600, Math.max(22, Math.floor(36*room/full)));
+    ctx.fillStyle=C.txt; ctx.fillText(g.awayAb, GX, y+56); let cx=GX+ctx.measureText(g.awayAb).width;
+    ctx.fillStyle=C.faint; ctx.fillText(' @ ', cx, y+56); cx+=ctx.measureText(' @ ').width;
+    ctx.fillStyle=C.txt; ctx.fillText(g.homeAb, cx, y+56); cx+=ctx.measureText(g.homeAb).width; track(0);
+    if(g.e.penalty>=2.5){ font(600,16); const t='Strong', tw=ctx.measureText(t).width+24;
+      rr(cx+16, y+30, tw, 30, 15); ctx.fillStyle='rgba(45,212,167,.12)'; ctx.fill();
+      ctx.fillStyle=C.green; ctx.fillText(t, cx+28, y+51); }
+    font(400,22); ctx.fillStyle=C.sub;
+    const when=(g.kick||'').replace(/^\w+ /,'').replace(' ET','');
+    ctx.fillText(fitText(ctx, `${when}  ·  ${g.venue||g.city||''}`, SX-GX-32), GX, y+94);
+    font(600,22); ctx.fillStyle=C.green; const pen=`−${(g.e.market-g.e.adjusted).toFixed(1)}`;   // always equals BOOK − OURS as printed
+    ctx.fillText(pen, GX, y+128);
+    const pw=ctx.measureText(pen).width; font(400,22); ctx.fillStyle=C.sub;
+    ctx.fillText(fitText(ctx, `  ·  ${shareDrivers(g)}`, SX-GX-32-pw), GX+pw, y+128);
+    drawSpark(ctx, g, SX, y+36, SW, 80);
+    ctx.textAlign='right';
+    font(600,40); track(-0.5); ctx.fillStyle=C.txt; ctx.fillText(String(g.e.market), BR, y+80);
+    ctx.fillStyle=C.green; font(700,40); ctx.fillText(String(g.e.adjusted), OR, y+80); track(0);
+    font(400,18); ctx.fillStyle=C.faint; ctx.fillText(fitText(ctx, g.book||'', 120), BR, y+112);
+    font(500,18); ctx.fillStyle=C.green; ctx.fillText('Under', OR, y+112);
+    ctx.textAlign='left';
+  });
+  let fy = TOP + panelH;
+  if(more){ font(500,22); ctx.fillStyle=C.sub; ctx.fillText(`+ ${more} more in the app`, PAD, fy+46); fy+=56; }
+  font(400,20); ctx.fillStyle=C.faint;
+  ctx.fillText('Our number = the book’s total minus the weather penalty at kickoff (wind, rain, cold, heat).', PAD, fy+56);
+  ctx.fillText('Line move: grey is the book’s total over time, dashed green is our number.', PAD, fy+88);
+  drawLogo(ctx, PAD, fy+114, 26);
+  font(500,20); ctx.fillStyle=C.sub; ctx.fillText('knappdaddy.github.io/undercast', PAD+38, fy+134);
+  ctx.textAlign='right'; font(400,20); ctx.fillStyle=C.faint;
+  ctx.fillText('For entertainment only · 21+', W-PAD, fy+134); ctx.textAlign='left';
+  return await new Promise((res,rej)=>cv.toBlob(b=>b?res(b):rej(new Error('image export failed')), 'image/png'));
+}
+// Build the image ahead of time so a tap can open the share sheet right away
+// (iOS only allows the share sheet straight after a tap, before any slow work).
+let SHARE_READY=null, SHARE_WARM_T=null, SHARE_BUSY=false;
+// Changes only when the picture would. The 5-minute history heartbeat repeats the
+// same numbers, so count line moves; otherwise each heartbeat would discard a good image.
+function shareKey(){ const {games,label}=shareSlate();
+  const moves = g => getHist(g.id).filter((p,i,h)=>!i || p.v!==h[i-1].v || p.m!==h[i-1].m).length;
+  return LEAGUE+'|'+label+'|'+games.map(g=>[g.id,g.kick,g.book,g.e.market,g.e.adjusted,shareDrivers(g),moves(g)].join(':')).join(','); }
+function warmShare(){
+  clearTimeout(SHARE_WARM_T);
+  SHARE_WARM_T = setTimeout(async()=>{ const key=shareKey();
+    if(SHARE_READY && SHARE_READY.key===key) return;
+    try{ const blob=await buildShareImage(); SHARE_READY={key, blob}; }catch(e){} }, 500);
+}
+// With a ready image nothing is awaited before navigator.share, so it runs inside the tap.
+async function quickShare(){
+  if(SHARE_BUSY) return;                                   // a second tap while the sheet is opening
+  SHARE_BUSY = true;
+  try{
+    const blob = SHARE_READY && SHARE_READY.key===shareKey() ? SHARE_READY.blob : await buildShareImage(1500);
+    const f = new File([blob], 'undercast-unders.png', {type:'image/png'});
+    if(navigator.canShare && navigator.canShare({files:[f]})){
+      try{ await navigator.share({files:[f]}); return; }
+      catch(e){ if(e && e.name==='AbortError') return; }    // cancelled: done; blocked: fall through to the preview
+    }
+    openShare(blob);
+  }catch(e){ openShare(null, e); }
+  finally{ SHARE_BUSY = false; }
+}
+let SHARE_BLOB=null, SHARE_URL=null;
+function openShare(blob, err){
+  const el=id=>document.getElementById(id);
+  SHARE_BLOB = blob;
+  if(SHARE_URL) URL.revokeObjectURL(SHARE_URL);
+  SHARE_URL = blob ? URL.createObjectURL(blob) : null;
+  const canShare = !!(blob && navigator.canShare
+    && navigator.canShare({files:[new File([blob], 'undercast-unders.png', {type:'image/png'})]}));
+  if(blob) el('shareImg').src = SHARE_URL;
+  el('shareImg').hidden = el('shareSave').hidden = !blob;
+  el('shareGo').hidden = !canShare;
+  el('shareSub').textContent = !blob ? 'Could not build the image: '+(err && err.message || 'unknown error')
+    : canShare ? 'Tap Share to send it, or Save image to keep a copy.'
+    : 'Save the image, or press and hold it to copy.';
+  el('shareModal').classList.add('open');
+}
+async function sendShare(){
+  if(!SHARE_BLOB) return;
+  const f = new File([SHARE_BLOB], 'undercast-unders.png', {type:'image/png'});
+  try{ await navigator.share({files:[f], title:'UnderCast weather unders'}); }catch(e){ /* cancelled */ }
+}
+function saveShare(){
+  if(!SHARE_URL) return;
+  const a=document.createElement('a'); a.href=SHARE_URL; a.download='undercast-unders.png';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+function closeShare(){ document.getElementById('shareModal').classList.remove('open'); }
+
 function closeWx(){ document.getElementById('wxModal').classList.remove('open'); }
-document.addEventListener('keydown', e=>{ if(e.key==='Escape') closeWx(); });
+document.addEventListener('keydown', e=>{ if(e.key==='Escape'){ closeWx(); closeShare(); } });
 
 function compRow(icon,name,detail,val){
   const active=val>0, pct=Math.min(val/3.6*100,100);
@@ -1941,6 +2221,7 @@ function logSignal(g){
   const e=g.e, gid=g.id;
   let rec = SIGLOG[gid] || {};
   rec.away=g.awayAb; rec.home=g.homeAb; rec.week=STATE.week; rec.league=LEAGUE;
+  if(STATE.stype!==2) rec.stype=STATE.stype; else delete rec.stype;   // no stype = regular season (all older records)
   if(e.lean==='under'){
     const c=e.comps||{};
     const top=Object.entries({wind:c.wind||0, rain:c.precip||0, cold:c.cold||0, heat:c.heat||0})
@@ -1990,7 +2271,7 @@ function trackLiveCall(g){
     const cp=checkpointOf(L), v=cp && liveVerdict(g);
     if(v && v.side==='under'){
       const {line, book}=liveLineOf(g);
-      rec = store[g.id] = rec || {away:g.awayAb, home:g.homeAb, week:STATE.week, season:SEASON_YR, league:LEAGUE};
+      rec = store[g.id] = rec || {away:g.awayAb, home:g.homeAb, week:STATE.week, ...stypeTag(), season:SEASON_YR, league:LEAGUE};
       rec.call = {cp, ts:Date.now(), line, book, score:(+L.homeScore||0)+(+L.awayScore||0),
         ypp:v.s?v.s.ypp:null, third:v.s?v.s.third:null, strong:!!v.strong,
         drivers:[v.s&&v.s.side==='under'?'YPP':null, v.qb?'QB':null, v.wxNasty?'wx':null].filter(Boolean)};
@@ -2004,7 +2285,7 @@ function betLive(id, ev){
   if(ev) ev.stopPropagation();
   const g=STATE.games.find(x=>x.id===id); if(!g) return;
   const store=callsStore();
-  const rec = store[id] || (store[id]={away:g.awayAb, home:g.homeAb, week:STATE.week, season:SEASON_YR, league:LEAGUE});
+  const rec = store[id] || (store[id]={away:g.awayAb, home:g.homeAb, week:STATE.week, ...stypeTag(), season:SEASON_YR, league:LEAGUE});
   if(rec.bet){ if(confirm(`Remove your logged bet (under ${rec.bet.line})?`)) delete rec.bet; }
   else{
     const def = (rec.call && rec.call.line!=null) ? rec.call.line : (g.liveTotal ?? g.marketTotal ?? '');
@@ -2044,11 +2325,12 @@ function liveRecord(filter){
   return {calls, bets, callU, betU};
 }
 
+const stypeTag = () => STATE.stype===2 ? {} : {stype:STATE.stype};
+const onSlate = r => r.week===STATE.week && (r.stype||2)===STATE.stype;
 // Graded weather-under signals for the week currently on screen (this league only).
 function weekSignals(){
-  const wk=STATE.week;
   return Object.keys(SIGLOG).map(id=>Object.assign({id}, SIGLOG[id]))
-    .filter(r=>r.weather && r.result && r.week===wk && (!r.league || r.league===LEAGUE));
+    .filter(r=>r.weather && r.result && onSlate(r) && (!r.league || r.league===LEAGUE));
 }
 function trackRecord(){
   const all=[0,0,0], strong=[0,0,0];
@@ -2062,8 +2344,7 @@ function toggleTrack(){ TR_OPEN=!TR_OPEN; renderTrackRecord(); }
 function renderTrackRecord(){
   const el=document.getElementById('trackRec'); if(!el) return;
   const games=weekSignals();
-  const wk=STATE.week;
-  const lw=liveRecord(r=>r.week===wk && r.season===SEASON_YR), ls=liveRecord(r=>r.season===SEASON_YR);
+  const lw=liveRecord(r=>onSlate(r) && r.season===SEASON_YR), ls=liveRecord(r=>r.season===SEASON_YR);
   const sum=a=>a[0]+a[1]+a[2];
   const hasLive = sum(ls.calls) || sum(ls.bets);
   if(!games.length && !hasLive){ el.innerHTML=''; return; }
@@ -2075,7 +2356,7 @@ function renderTrackRecord(){
       ${u!=null?`<span class="tr-u ${u>=0?'good':'bad'}">${u>=0?'+':''}${u.toFixed(1)}u</span>`:''}
       <span class="tr-pct ${pct>=53?'good':'bad'}">${dec?pct+'%':'—'}</span></div>`; };
   const weekLive = TR_OPEN ? Object.keys(LIVECALLS).map(id=>Object.assign({id}, LIVECALLS[id]))
-    .filter(r=>r.pts!=null && r.week===wk && r.season===SEASON_YR && (!r.league||r.league===LEAGUE)) : [];
+    .filter(r=>r.pts!=null && onSlate(r) && r.season===SEASON_YR && (!r.league||r.league===LEAGUE)) : [];
   const list = TR_OPEN ? `<div class="tr-list">${games
     .sort((x,y)=>(y.weather.penalty||0)-(x.weather.penalty||0))
     .map(r=>{
@@ -2096,12 +2377,12 @@ function renderTrackRecord(){
     }).join('')}</div>` : '';
   const n = sum(ls.calls);
   const liveSec = hasLive ? `<div class="tr-sub">Live calls · locked at end of Q3 · graded on the live line</div>
-    ${row('This week', lw.calls, sum(lw.calls)?lw.callU:null)}${row(`${SEASON_YR} season`, ls.calls, n?ls.callU:null)}
+    ${row(STATE.stype===3 ? weekName(3, STATE.week) : 'This week', lw.calls, sum(lw.calls)?lw.callU:null)}${row(`${SEASON_YR} season`, ls.calls, n?ls.callU:null)}
     ${row('Your live bets · season', ls.bets, sum(ls.bets)?ls.betU:null)}
     <div class="tr-note">${n} graded call${n===1?'':'s'}. Live results swing a lot: it takes roughly
       <b>400</b> to tell a real 55% edge from a coin flip. Units assume −110.</div>` : '';
   el.innerHTML = `<div class="trackrec" onclick="toggleTrack()">
-    <div class="tr-cap">📋 Week ${wk ?? '–'} · our calls
+    <div class="tr-cap">📋 ${weekName(STATE.stype, STATE.week)} · our calls
       <span class="tr-tap">${TR_OPEN?'tap to collapse ▲':'tap for games ▼'}</span></div>
     ${games.length?`<div class="tr-sub">Kickoff weather unders</div>${row('All weather unders', all)}${row('Strong only (≥2.5)', strong)}`:''}
     ${liveSec}${list}</div>`;
@@ -2129,11 +2410,16 @@ const recStr = t => `${t.W}–${t.L}${t.P?'–'+t.P:''}`;
 const recPct = t => (t.W+t.L) ? Math.round(t.W/(t.W+t.L)*100)+'%' : '—';
 const recU = u => `${u>=0?'+':''}${u.toFixed(1)}u`;
 // Football week (Tue–Mon, ET) that a league-week's median kickoff falls in.
-function fbWeekStart(iso){
+function etMidnight(iso){
   const d = new Date(new Date(iso).toLocaleString('en-US',{timeZone:'America/New_York'}));
-  d.setHours(0,0,0,0); d.setDate(d.getDate() - ((d.getDay()+5)%7)); return d;
+  d.setHours(0,0,0,0); return d;
+}
+function fbWeekStart(iso){
+  const d = etMidnight(iso); d.setDate(d.getDate() - ((d.getDay()+5)%7)); return d;
 }
 const md = d => d.toLocaleDateString('en-US',{month:'short',day:'numeric'});
+const recCell = (lg, w, name) => ({ name, complete:w.complete, graded:w.graded,
+  calls:(w.calls||[]).filter(c=>!REC_STRONG || c.strong).map(c=>({...c, league:lg})) });
 function seasonRows(){
   if(!SEASONREC) return [];
   const rows = {};
@@ -2143,8 +2429,16 @@ function seasonRows(){
       if(!w.mid) continue;
       const start = fbWeekStart(w.mid), key = start.toISOString().slice(0,10);
       const row = rows[key] ||= { key, start, nfl:null, cfb:null };
-      row[lg] = { wk:+wk, complete:w.complete, graded:w.graded,
-        calls:(w.calls||[]).filter(c=>!REC_STRONG || c.strong).map(c=>({...c, league:lg})) };
+      row[lg] = recCell(lg, w, `wk ${+wk}`);
+    }
+    // Postseason weeks are stored apart ("post"). The bowls run for weeks, so they get their own row.
+    for(const [wk, w] of Object.entries((SEASONREC.leagues[lg]||{}).post || {})){
+      if(!w.mid) continue;
+      const span = lg==='cfb' && w.from, start = span ? etMidnight(w.from) : fbWeekStart(w.mid);
+      const key = span ? `cfb-post-${wk}` : start.toISOString().slice(0,10);
+      const row = rows[key] ||= { key, start, nfl:null, cfb:null };
+      if(span) row.end = etMidnight(w.to);
+      row[lg] = recCell(lg, w, w.label || 'postseason');
     }
   }
   return Object.values(rows).sort((a,b)=>a.start-b.start);
@@ -2168,10 +2462,10 @@ function renderSeasonRec(){
   const body = rows.map(r=>{
     const wkCalls = [...(r.nfl?.calls||[]), ...(r.cfb?.calls||[])], t = recTally(wkCalls);
     cum += t.u; ['W','L','P'].forEach(k=>cumT[k]+=t[k]);
-    const end = new Date(r.start); end.setDate(end.getDate()+6);
+    const end = r.end || new Date(r.start); if(!r.end) end.setDate(end.getDate()+6);
     const partial = (r.nfl && !r.nfl.complete) || (r.cfb && !r.cfb.complete);
     const cell = x => !x ? '<span class="rw-na">—</span>' : x.calls.length ? recStr(recTally(x.calls)) : '<span class="rw-na">0 calls</span>';
-    const sub = [r.nfl?`NFL wk ${r.nfl.wk}`:'', r.cfb?`CFB wk ${r.cfb.wk}`:''].filter(Boolean).join(' · ');
+    const sub = [r.nfl?`NFL ${r.nfl.name}`:'', r.cfb?`CFB ${r.cfb.name}`:''].filter(Boolean).join(' · ');
     const open = REC_OPEN[r.key];
     const list = !open ? '' : `<div class="rw-games">${wkCalls.length ? wkCalls.sort((a,b)=>b.pen-a.pen).map(c=>{
         const cl = c.result==='W'?'hit':c.result==='L'?'miss':'push', mk = c.result==='W'?'✓':c.result==='L'?'✗':'—';
@@ -2234,6 +2528,7 @@ function renderGames(){
     : 'No games match that filter this week.<br>Tap the tile again to clear it.';
   document.getElementById('gameList').innerHTML =
     shown.map(gameCard).join('') || `<div class="empty">${empty}</div>`;
+  updateShareBtn();
   document.getElementById('sGames').textContent=list.length;
   document.getElementById('sUnders').textContent=unders.length;
   document.getElementById('sBig').textContent=strong.length;
@@ -2256,6 +2551,7 @@ function ring(pct,color){
 }
 function renderLocks(){
   if(STATE.loading) return;
+  updateShareBtn();
   const unders = evaluated().filter(g=>g.e.lean==='under').sort((a,b)=>b.e.penalty-a.e.penalty);
   document.getElementById('lockList').innerHTML = unders.length ? unders.map((g,i)=>`
     <div class="lock"><div class="rank">${i+1}</div>
@@ -2280,7 +2576,9 @@ function renderLocks(){
   }).join('') : '<div class="empty">Need at least 2 weather unders to build a parlay.</div>';
 }
 function renderAll(){
-  document.getElementById('wkNum').textContent = STATE.week ?? '–';
+  const reg = STATE.stype===2;
+  ['wkPre','wkYr','wkSeason'].forEach(id=>{ document.getElementById(id).hidden = !reg; });   // round names need the room on a phone
+  document.getElementById('wkNum').textContent = reg ? STATE.week ?? '–' : weekName(STATE.stype, STATE.week);
   document.getElementById('wkSeason').textContent = STATE.season ?? '–';
   renderWeekBar(); setStatus(); renderGames(); renderLocks(); updateLoadBanner();
 }
