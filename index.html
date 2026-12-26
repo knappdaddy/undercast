@@ -1989,7 +1989,7 @@ async function buildShareImage(fontWait=20000){
       if(solo) txt(`−${f.pts} points`, x+tw-34, y+79, 38, C.green, {al:'right', wt:600});
       else txt(`−${f.pts} points`, tx, y+98, 28, C.green, {wt:600, max:x+tw-tx-16}); });
     rr(PAD,1025,R-PAD,180,32); ctx.fillStyle=C.green; ctx.fill();
-    if(strong(g)){ pill('Strong', 110, 1055, 30, C.ink, C.green); txt('Take the under', 112, 1164, 42, C.ink, {wt:600}); }
+    if(strong(g)) big('Strong under', 110, 1134, 50, C.ink);
     else txt('Take the under', 112, 1130, 42, C.ink, {wt:600}); big(g.e.market, 970, 1158, 120, C.ink, {al:'right'});
   } else {
     big(`${games.length} weather unders`, PAD-2, 224, 76, C.txt);
