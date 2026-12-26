@@ -1899,7 +1899,9 @@ function drawShareGraph(ctx, g, x, y, w, h, lw){
   const Y=v=>y+(hi-v)/(hi-lo)*h;
   // Moves this browser saw are steps. The move off ESPN's opener is a slope: we don't know when it happened.
   const sloped = g.openTotal!=null, n=line.length;
-  const steps=d=>line.flatMap((v,i)=>[[x+i/n*w, Y(v-d)], [x+(i+(sloped && !i ? .3 : 1))/n*w, Y(v-d)]])
+  // The current total always holds the last stretch, which leaves room for the edge label.
+  const last=n>2?.6:.5, at=i=>x+w*(i<n ? i/(n-1)*last : 1);
+  const steps=d=>line.flatMap((v,i)=>[[at(i), Y(v-d)], [sloped && !i ? x+(at(1)-x)*.3 : at(i+1), Y(v-d)]])
     .filter((p,i,a)=>!i || p[0]!==a[i-1][0] || p[1]!==a[i-1][1]);
   const path=(P,start)=>P.forEach((p,i)=>{                         // softly rounded corners
     const a=P[i-1], b=P[i+1];
@@ -1909,8 +1911,9 @@ function drawShareGraph(ctx, g, x, y, w, h, lw){
     ctx.arcTo(p[0],p[1],b[0],b[1],Math.min(lw*1.4,len(a)/2,len(b)/2)); });
   const book=steps(0), ours=steps(off);
   ctx.beginPath(); path(book,true); path([...ours].reverse(),false); ctx.closePath();
-  const f=ctx.createLinearGradient(x,y,x+w*.35,y+h);
-  f.addColorStop(0,'rgba(84,140,255,.62)'); f.addColorStop(1,'rgba(45,212,167,.5)'); ctx.fillStyle=f; ctx.fill();
+  // a strong edge lights the band up to full green
+  const lit=g.e.penalty>=2.5, f=lit?ctx.createLinearGradient(x,0,x+w*.8,0):ctx.createLinearGradient(x,y,x+w*.35,y+h);
+  f.addColorStop(0,'rgba(84,140,255,.62)'); f.addColorStop(1,lit?'#2dd4a7':'rgba(45,212,167,.5)'); ctx.fillStyle=f; ctx.fill();
   ctx.lineWidth=lw; ctx.lineCap='round'; ctx.lineJoin='round';
   [[ours,'#2dd4a7','rgba(45,212,167,.3)'],[book,'#fff','rgba(255,255,255,.25)']].forEach(([P,c,halo])=>{
     ctx.beginPath(); path(P,true); ctx.strokeStyle=c; ctx.stroke();
@@ -1980,6 +1983,10 @@ async function buildShareImage(fontWait=20000){
     const oy=e.ours[1], by=Math.min(e.book[1], oy-125);          // keep the two labels from touching
     txt('Book', 822, by-36, 29, C.txt, {wt:600}); big(g.e.market, 820, by+30, 74, C.txt, {max:R-820});
     txt('Ours', 822, oy-36, 29, C.green, {wt:600}); big(g.e.adjusted, 820, oy+30, 74, C.green, {max:R-820});
+    { // the gap, labelled the same way as the two lines it sits between
+      const bh=e.ours[1]-e.book[1], k=Math.min(1,bh/170), cy=(e.book[1]+e.ours[1])/2;
+      txt(strong(g)?'Strong edge':'Edge', 736, cy-24*k, Math.round(29*k), (strong(g)?C.ink:C.txt), {al:'right', wt:600});
+      big((g.e.market-g.e.adjusted).toFixed(1), 738, cy+42*k, Math.round(74*k), (strong(g)?C.ink:C.txt), {al:'right'}); }
     // one tile per weather factor, each with the points it takes off
     const d=shareDrivers(g), gap=16, tw=(R-PAD-gap*(d.length-1))/d.length;
     d.forEach((f,i)=>{ const x=PAD+i*(tw+gap), y=868, tx=x+(d.length>2?92:120), solo=d.length===1;
@@ -1989,8 +1996,7 @@ async function buildShareImage(fontWait=20000){
       if(solo) txt(`−${f.pts} points`, x+tw-34, y+79, 38, C.green, {al:'right', wt:600});
       else txt(`−${f.pts} points`, tx, y+98, 28, C.green, {wt:600, max:x+tw-tx-16}); });
     rr(PAD,1025,R-PAD,180,32); ctx.fillStyle=C.green; ctx.fill();
-    if(strong(g)) big('Strong under', 110, 1134, 50, C.ink);
-    else txt('Take the under', 112, 1130, 42, C.ink, {wt:600}); big(g.e.market, 970, 1158, 120, C.ink, {al:'right'});
+    txt('Take the under', 112, 1130, 42, C.ink, {wt:600}); big(g.e.market, 970, 1158, 120, C.ink, {al:'right'});
   } else {
     big(`${games.length} weather unders`, PAD-2, 224, 76, C.txt);
     show.forEach((g,i)=>{
