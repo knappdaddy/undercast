@@ -261,3 +261,24 @@ test('Record page shows playoff and bowl rows next to regular weeks', async()=>{
     return [...document.querySelectorAll('.rw .rw-d')].map(x=>x.textContent); }, rec);
   assert.deepEqual(rows, ['Dec 15–Jan 25 in progressCFB Bowls & CFP','Jan 5–11NFL wk 18','Jan 12–18NFL Wild Card']);
 });
+
+test('Card graph: drawn from the opener on a first visit, steps and our number after that, book only once live', async()=>{
+  const a = await open({ nfl:nflNow(), cfb:cfbNow(), now:TODAY });
+  const r = await a.page.evaluate(()=>{ const now=Date.now(), H=3600e3;
+    const base = {...evaluated().find(g=>g.roof==='open' && g.live.state==='pre'), id:'x', openTotal:48, book:'B'};
+    const draw = (h, over={})=>{ localStorage.setItem(histKey('x'), JSON.stringify(h));
+      const d=document.createElement('div'); d.innerHTML=totalTrend({...base,...over});
+      return { text:d.textContent.replace(/\s+/g,' ').trim(), bad:/NaN|undefined|Infinity/.test(d.innerHTML),
+        book:d.querySelectorAll('path.lc-book').length, ours:d.querySelectorAll('path.lc-model').length, aria:d.querySelector('svg')?.getAttribute('aria-label') }; };
+    return { first:draw([{t:now,v:46,m:43.4}]), none:draw([{t:now,v:46}],{openTotal:null}), empty:draw([]),
+      moved:draw([{t:now-40*H,v:47,m:45},{t:now-5*H,v:46,m:43.4}],{openTotal:null}),
+      live:draw([{t:now-5*H,v:46,m:43.4},{t:now-H,v:40}],{live:{state:'in'}}), dome:draw([{t:now,v:46}]) }; });
+  assert.equal(r.first.aria, 'Book line 48 to 46; our number 43.4, 2.6 below it');
+  assert.match(r.first.text, /Opened 48/);
+  assert.equal(r.none.text, ''); assert.equal(r.empty.text, '');
+  assert.match(r.moved.text, /First seen 47/);
+  assert.deepEqual([r.live.book, r.live.ours, r.live.aria], [1, 1, 'Book line 48 to 40']);
+  assert.deepEqual([r.dome.book, r.dome.ours], [1, 0]);
+  assert.ok(Object.values(r).every(x=>!x.bad));
+  assert.deepEqual(a.errors, []);
+});
