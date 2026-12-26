@@ -961,7 +961,7 @@ function knownVenue(name){
   const n = s => String(s||'').toLowerCase().replace(/[^a-z]/g,'');
   return n(name) ? Object.values(VENUES).find(v=>n(v.name)===n(name)) || null : null;
 }
-// Where a POSTSEASON neutral-site or bowl game is really played. A stadium we know
+// Where a neutral-site game (London, Munich, bowls, Super Bowl) is really played. A stadium we know
 // brings its own roof and coordinates; any other uses ESPN's indoor flag, and
 // attachGeo finds its city.
 function neutralVenue(venue){
@@ -985,7 +985,7 @@ function buildGamesFromESPN(d){
     const home = c.competitors.find(x=>x.homeAway==='home') || c.competitors[0];
     const away = c.competitors.find(x=>x.homeAway==='away') || c.competitors[1];
     const homeAb = home.team.abbreviation, awayAb = away.team.abbreviation;
-    const v = post && (c.neutralSite || !VENUES[homeAb]) ? neutralVenue(c.venue)
+    const v = c.neutralSite || (post && !VENUES[homeAb]) ? neutralVenue(c.venue)
       : {...(VENUES[homeAb] || {roof:'open', name:(c.venue&&c.venue.fullName)||'', city:'', lat:null, lon:null})};
     if(c.venue && c.venue.indoor && v.roof==='open') v.roof = 'retractable';
     const odds = c.odds && c.odds[0];
@@ -994,7 +994,7 @@ function buildGamesFromESPN(d){
     const g = {
       id: ev.id, league:'nfl', kickISO: ev.date, kick: post ? fmtPostKick(ev.date, c.timeValid) : fmtKick(ev.date), ...(post && c.timeValid===false ? {timeTBD:true} : {}), kickSort: new Date(ev.date).getTime(),
       away: away.team.displayName, home: home.team.displayName, awayAb, homeAb,
-      venue: v.name, city: v.city, roof: v.roof, lat: v.lat, lon: v.lon,
+      venue: v.name, city: v.city, country: c.venue?.address?.country, roof: v.roof, lat: v.lat, lon: v.lon,
       marketTotal: total, liveTotal: total, espnTotal: total,   // espnTotal = closing line for grading finals
       book: odds && odds.provider ? odds.provider.name : 'Consensus',
       weather: null,
@@ -1185,7 +1185,7 @@ function buildGamesFromCFB(d){
       awayAb: away.team.abbreviation || away.team.shortDisplayName,
       homeAb: home.team.abbreviation || home.team.shortDisplayName,
       awayRank: rankOf(away), homeRank: rankOf(home),
-      venue: venue.fullName || '', city, roof, lat: nv ? nv.lat : null, lon: nv ? nv.lon : null,
+      venue: venue.fullName || '', city, country: addr.country, roof, lat: nv ? nv.lat : null, lon: nv ? nv.lon : null,
       marketTotal: total, liveTotal: total, espnTotal: total,
       book: odds && odds.provider ? odds.provider.name : 'Consensus', weather:null,
       live: { state:st, period:c.status.period, clock:c.status.displayClock, homeScore:home.score, awayScore:away.score }
@@ -1195,19 +1195,28 @@ function buildGamesFromCFB(d){
   });
 }
 // Colleges have no fixed coord map — geocode the venue city (cached) via Open-Meteo's keyless geocoder.
-let GEO = {}; try{ GEO = JSON.parse(localStorage.getItem('uc_geo')||'{}'); }catch(e){ GEO = {}; }
-async function geocode(city, state){
-  const k = (city+'|'+(state||'')).toLowerCase();
+let GEO = {}; try{ GEO = JSON.parse(localStorage.getItem('uc_geo2')||'{}'); localStorage.removeItem('uc_geo'); }catch(e){ GEO = {}; }   // uc_geo held namesake towns
+// Pick the city that is really in the venue's state or country, never a namesake:
+// Auburn, AL is not Auburn, NY, and Munich is not Munich, ND. No match → null.
+// tools/season-record.mjs uses this function too.
+function pickCity(results, state, country){
+  const c = (country||'USA').toLowerCase();
+  if(c==='usa' || c==='united states'){
+    const full = state==='DC' ? 'District of Columbia' : US_STATE[state];
+    return (full && results.find(r=>r.country_code==='US' && r.admin1===full)) || null;
+  }
+  if(c==='puerto rico') return results.find(r=>r.country_code==='PR') || null;   // the geocoder gives it no country name
+  const want = ['england','scotland','wales','northern ireland'].includes(c) ? 'united kingdom' : c;
+  return results.find(r=>(r.country||'').toLowerCase()===want) || null;
+}
+async function geocode(city, state, country){
+  const k = `${city}|${state||''}|${country||''}`.toLowerCase();
   if(GEO[k]) return GEO[k];
-  const d = await fetchJSON(`${GEO_URL}?name=${encodeURIComponent(city)}&count=5&language=en&format=json`, 9000);
-  let hits = (d.results||[]).filter(r=>r.country_code==='US');
-  if(!hits.length) hits = d.results||[];
-  let hit = hits[0];
-  if(state){ const m = hits.find(r=>(r.admin1_id&&r.admin1&&r.admin1.toLowerCase().startsWith(state.toLowerCase()))
-    || (US_STATE[state] && r.admin1===US_STATE[state])); if(m) hit = m; }
+  const d = await fetchJSON(`${GEO_URL}?name=${encodeURIComponent(city)}&count=100&language=en&format=json`, 9000);
+  const hit = pickCity(d.results||[], state, country);
   if(!hit) return null;
   const res = {lat:hit.latitude, lon:hit.longitude};
-  GEO[k]=res; try{ localStorage.setItem('uc_geo', JSON.stringify(GEO)); }catch(e){}
+  GEO[k]=res; try{ localStorage.setItem('uc_geo2', JSON.stringify(GEO)); }catch(e){}
   return res;
 }
 const US_STATE = {AL:'Alabama',AK:'Alaska',AZ:'Arizona',AR:'Arkansas',CA:'California',CO:'Colorado',CT:'Connecticut',
@@ -1220,7 +1229,7 @@ const US_STATE = {AL:'Alabama',AK:'Alaska',AZ:'Arizona',AR:'Arkansas',CA:'Califo
 async function attachGeo(games){
   await Promise.all(games.map(async g=>{
     if(g.lat!=null || g.roof!=='open' || !g.city) return;
-    try{ const [c,s] = g.city.split(',').map(x=>x.trim()); const geo = await geocode(c, s); if(geo){ g.lat=geo.lat; g.lon=geo.lon; } }
+    try{ const [c,s] = g.city.split(',').map(x=>x.trim()); const geo = await geocode(c, s, g.country); if(geo){ g.lat=geo.lat; g.lon=geo.lon; } }
     catch(e){}
   }));
 }
@@ -1399,7 +1408,7 @@ async function loadData(){
     if(!games.length && STYPE!==3) throw new Error('no games');
     STATE.week = (d.week && d.week.number) ?? WEEK; STATE.season = (d.season && d.season.year) || SEASON_YR; STATE.stype = STYPE;
     SEASON_YR = STATE.season || SEASON_YR;
-    if(cfb || STYPE===3) await attachGeo(games);
+    await attachGeo(games);          // only looks up games without coordinates
     await attachWeather(games);
     try{ await applyOddsAPI(games); }catch(e){ /* keep consensus totals */ }
     try{ await attachLiveStats(games); await attachLiveWeather(games); LAST_STATS=Date.now(); }catch(e){ /* trend strip just won't show */ }

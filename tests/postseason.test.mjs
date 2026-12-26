@@ -36,6 +36,10 @@ function weather(now){ const t0 = Math.floor(now/864e5)*864e5 - 40*864e5, n = 24
     temperature_2m:fill(45), precipitation:fill(0), precipitation_probability:fill(0), weather_code:fill(1),
     wind_speed_10m:fill(25), wind_gusts_10m:fill(33), relative_humidity_2m:fill(50) } }; }
 
+const US_STATE = new Function(fs.readFileSync(path.join(ROOT,'index.html'),'utf8').match(/const US_STATE = \{[^}]*\};/)[0]+'return US_STATE')();
+const CITIES = [...Object.values(US_STATE).map((admin1,i)=>({latitude:40,longitude:-90-i/100,country_code:'US',country:'United States',admin1})),
+  {latitude:48.1,longitude:11.6,country_code:'DE',country:'Germany'}, {latitude:51.5,longitude:-0.1,country_code:'GB',country:'United Kingdom'}, {latitude:18.4,longitude:-66.1,country_code:'PR'}];
+
 async function open({ nfl, cfb, now, storage={} }){
   const page = await browser.newPage(), asked = [], wx = [], geo = [], errors = [];
   page.on('pageerror', e=>errors.push(e.message));
@@ -46,7 +50,8 @@ async function open({ nfl, cfb, now, storage={} }){
     const json = b => route.fulfill({ contentType:'application/json', headers:{'access-control-allow-origin':'*'}, body:JSON.stringify(b) });
     if(u.protocol==='file:') return route.continue();
     if(u.pathname.endsWith('/scoreboard')){ asked.push(u.search); return json(feeds[u.pathname.includes('college')?'cfb':'nfl'](u)); }
-    if(u.host.startsWith('geocoding')){ geo.push(u.searchParams.get('name')); return json({results:[{latitude:40,longitude:-90,country_code:'US'}]}); }
+    if(u.host.startsWith('geocoding')){ geo.push(u.searchParams.get('name')); return json({results:[   // namesakes first: only the right state or country may win
+      {latitude:1,longitude:1,country_code:'XX',country:'Elsewhere'}, ...CITIES]}); }
     if(u.host==='api.open-meteo.com'){ wx.push(u.searchParams); return json(weather(Date.parse(now))); }
     return route.abort(); });
   await page.goto(pathToFileURL(path.join(ROOT,'index.html')).href);
@@ -216,9 +221,9 @@ test('season-record: grades playoffs and bowls apart, freezes them, leaves froze
   fs.rmSync(dir, {recursive:true});
 });
 
-test('season-record: a venue only matches a city in its own state or country', ()=>{
-  const src = fs.readFileSync(path.join(ROOT,'tools/season-record.mjs'),'utf8');
-  const pick = new Function('M', src.slice(src.indexOf('const UK ='), src.indexOf('const GEO = {}'))+'return pickCity')({ US_STATE:{ AL:'Alabama', MA:'Massachusetts' } });
+test('a venue only matches a city in its own state or country', ()=>{
+  const src = fs.readFileSync(path.join(ROOT,'index.html'),'utf8');
+  const pick = new Function('US_STATE', src.slice(src.indexOf('function pickCity('), src.indexOf('async function geocode('))+'return pickCity')({ AL:'Alabama', MA:'Massachusetts' });
   const us = admin1 => ({country_code:'US',country:'United States',admin1}), de = {country_code:'DE',country:'Germany'}, gb = {country_code:'GB',country:'United Kingdom'};
   assert.equal(pick([us('New York'),us('Alabama')],'AL','USA').admin1, 'Alabama');
   assert.equal(pick([us('Maryland'),us('Massachusetts')],'MA').admin1, 'Massachusetts');
@@ -226,6 +231,19 @@ test('season-record: a venue only matches a city in its own state or country', (
   assert.equal(pick([us('Ohio'),gb],undefined,'England'), gb);
   assert.equal(pick([us('New York')],'AL','USA'), null);
   assert.equal(pick([us('Texas'),{country_code:'PR'}],undefined,'Puerto Rico').country_code, 'PR');
+});
+
+test('App: Auburn is in Alabama, and a Munich game gets Munich weather, not the home dome', async()=>{
+  const move = (f, venue, neutral) => { const d = structuredClone(f), c = d.events[0].competitions[0]; c.venue = venue; c.neutralSite = neutral; return d; };
+  const munich = move(FX.nfl_cur, {fullName:'FC Bayern Munich Stadium', indoor:false, address:{city:'Munich',country:'Germany'}}, true);
+  const auburn = move(FX.cfb_cur, {fullName:'Jordan-Hare Stadium', indoor:false, address:{city:'Auburn',state:'AL',country:'USA'}}, false);
+  const old = {'uc_geo':JSON.stringify({'auburn|al':{lat:42.9,lon:-76.6}})};                   // Auburn, NY saved by the old lookup
+  const a = await open({ nfl:nflNow({cur:munich}), cfb:cfbNow({cur:auburn}), now:TODAY, storage:old });
+  const at = v => a.page.evaluate(v=>{ const g = STATE.games.find(g=>g.venue===v); return [g.roof,g.lat,g.lon]; }, v);
+  assert.deepEqual(await at('FC Bayern Munich Stadium'), ['open',48.1,11.6]);
+  await a.page.evaluate(()=>setLeague('cfb')); await a.settled();
+  assert.deepEqual(await at('Jordan-Hare Stadium'), ['open',40,-90]);
+  assert.deepEqual(a.errors, []);
 });
 
 test('Record page hides results from the old grader', async()=>{
