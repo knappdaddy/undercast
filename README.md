@@ -58,16 +58,16 @@ Toggle **🔴 Live** and the board updates itself:
 
 ## Season record
 
-An **unlisted** record page, `/undercast/record` (not linked from the app while its accuracy is
-being checked), shows how the pregame weather model is doing this season, NFL and college
+The **Record** tab (also at `/undercast/record`) shows how the pregame weather model is doing this season, NFL and college
 side by side: season totals (W–L, units at −110, %), then one row per football week with each
 league's record and the running season total. Tap a week to see its games.
 
 It reads `data/record-<season>.json`, which a GitHub Action (`Season Record`) rebuilds every
 morning with `tools/season-record.mjs`. For every finished outdoor game, the tool runs the
-**kickoff-hour forecast** (Open-Meteo's archive of past NOAA NBM forecasts) through the app's own
-model functions, read straight from `index.html`, and grades the call against the pregame total.
-A week is locked once all its games are final, so a graded week never changes.
+**last forecast issued at least 3 hours before kickoff** (archived NOAA NBM runs, or GFS where NBM
+doesn't reach, from Open-Meteo's Single Runs API) through the app's own model functions, read straight from `index.html`, and grades the call against the pregame total.
+A week is locked once all its games are final and graded, so it doesn't change afterwards. The
+exception is a grading fix: raising `GRADER` in the tool regrades the whole season once.
 Playoff rounds and bowls are graded too, stored under `post` because ESPN restarts its week
 numbers for the postseason. The bowls and CFP are one slate, shown as one row.
 

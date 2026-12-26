@@ -7,6 +7,9 @@ name: Season Record
 on:
   schedule:
     - cron: "47 10 * * *"     # ~6:47 AM ET
+  push:                     # a grading fix regrades as soon as it is merged
+    branches: [main]
+    paths: [tools/season-record.mjs]
   workflow_dispatch:
     inputs:
       season:
@@ -42,6 +45,7 @@ jobs:
         with:
           node-version: "20"
       - name: Grade the season
+        shell: bash              # pipefail, so a failed grade fails the job instead of passing through tee
         env:
           DRY: ${{ inputs.dry }}
           DEBUG: ${{ inputs.debug }}

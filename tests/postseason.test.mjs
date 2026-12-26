@@ -169,10 +169,11 @@ test('season-record: grades playoffs and bowls apart, freezes them, leaves froze
   const frozen = { complete:true, mid:'2025-09-07T17:00:00.000Z', games:16, outdoor:9, graded:9, noWx:0, calls:[] };
   const weeks = n => Object.fromEntries(Array.from({length:n},(_,i)=>[i+1,frozen]));
   const out = path.join(dir,'data/record-2025.json');
-  fs.writeFileSync(out, JSON.stringify({ leagues:{ nfl:{weeks:weeks(18)}, cfb:{weeks:weeks(16)} } }));
+  fs.writeFileSync(out, JSON.stringify({ grader:2, leagues:{ nfl:{weeks:weeks(18)}, cfb:{weeks:weeks(16)} } }));
   fs.writeFileSync(path.join(dir,'mock.mjs'), `
     import fs from 'node:fs';
     const FX = JSON.parse(fs.readFileSync(${JSON.stringify(path.join(ROOT,'tests/fixtures/espn.json'))},'utf8'));
+    const STATES = new Function(fs.readFileSync(${JSON.stringify(path.join(ROOT,'index.html'))},'utf8').match(/const US_STATE = \\{[^}]*\\};/)[0]+'return US_STATE')();
     const RealDate = Date, NOW = Date.parse(process.env.NOW);
     globalThis.Date = class extends RealDate { constructor(...a){ super(...(a.length?a:[NOW])); } static now(){ return NOW; } };
     const post = { nfl:{1:FX.nfl_25p1, 5:FX.nfl_25p5}, cfb:{1:FX.cfb_25p1} };
@@ -180,10 +181,14 @@ test('season-record: grades playoffs and bowls apart, freezes them, leaves froze
       if(u.pathname.endsWith('/scoreboard')){ console.log('ASK', lg, q.get('seasontype'), q.get('week'));
         b = !q.get('week') ? {season:{type:3,year:2025},week:{number:lg==='nfl'?+process.env.NFLWK:1}} : (q.get('seasontype')==='3' && post[lg][q.get('week')]) || {events:[]}; }
       else if(u.pathname.endsWith('/summary')) b = {pickcenter:[{overUnder:45.5}]};
-      else if(u.host.startsWith('geocoding')) b = {results:[{latitude:40,longitude:-90,country_code:'US'}]};
-      else { const s = RealDate.parse(q.get('start_date')), n = (RealDate.parse(q.get('end_date'))-s)/36e5+24, f = v=>Array(n).fill(v);
+      else if(u.host.startsWith('geocoding')) b = {results:[   // a namesake abroad and one per state: the tool has to pick the right state
+        {latitude:1,longitude:1,country_code:'GB',country:'United Kingdom'},
+        ...Object.values(STATES).map(admin1=>({latitude:40,longitude:-90,country_code:'US',country:'United States',admin1}))]};
+      else { console.log('WX', u.host, q.get('run'));
+        const s = RealDate.parse(q.get('run')+'Z'), n = 72, f = v=>Array(n).fill(v);
         b = {hourly:{time:Array.from({length:n},(_,i)=>new RealDate(s+i*36e5).toISOString().slice(0,16)), temperature_2m:f(45), precipitation:f(0),
-          precipitation_probability:f(0), weather_code:f(1), wind_speed_10m:f(25), wind_gusts_10m:f(33), relative_humidity_2m:f(50)}}; }
+          precipitation_probability:f(0), weather_code:f(1), wind_speed_10m:f(25), wind_gusts_10m:f(33), relative_humidity_2m:f(50)}};
+        const k = q.get('latitude').split(',').length; if(k>1) b = Array(k).fill(b); }
       return { ok:true, json:async()=>b, text:async()=>'' }; };`);
   const run = (NOW, NFLWK) => execFileSync(process.execPath, ['--import', pathToFileURL(path.join(dir,'mock.mjs')).href, path.join(dir,'tools/season-record.mjs'), '2025'],
     { env:{...process.env, NOW, NFLWK}, encoding:'utf8' });
@@ -197,16 +202,40 @@ test('season-record: grades playoffs and bowls apart, freezes them, leaves froze
   assert.deepEqual(r.nfl.weeks, weeks(18)); assert.deepEqual(r.cfb.weeks, weeks(16));
   assert.ok(!r.cfb.post[1].calls.some(c=>/Superdome|SoFi|AT&T/.test(c.venue)));
   const wildCard = r.nfl.post[1];
+  for(const c of [...wildCard.calls, ...r.cfb.post[1].calls]){                        // only a forecast issued before kickoff
+    const lead = (Date.parse(c.kick)-Date.parse(c.run))/36e5; assert.ok(lead>=3 && lead<6, `${c.away}@${c.home} lead ${lead}h`); }
 
   const log = run('2026-02-10T12:00:00Z', '5'); r = read();
   assert.equal(r.cfb.post[1].complete, true); assert.equal(r.nfl.post[5].label, 'Super Bowl');
   assert.equal(r.nfl.post[5].calls[0].venue, "Levi's Stadium"); assert.deepEqual(r.nfl.post[1], wildCard);
   assert.ok(!/ASK \w+ 2 /.test(log) && !/ASK cfb 3 999/.test(log));                  // frozen weeks aren't asked for again
+
+  // results from an older grader are regraded, not kept as frozen
+  fs.writeFileSync(out, JSON.stringify({ ...JSON.parse(fs.readFileSync(out,'utf8')), grader:1 }));
+  assert.match(run('2026-02-10T12:00:00Z', '5'), /ASK nfl 2 1\n/);
   fs.rmSync(dir, {recursive:true});
 });
 
+test('season-record: a venue only matches a city in its own state or country', ()=>{
+  const src = fs.readFileSync(path.join(ROOT,'tools/season-record.mjs'),'utf8');
+  const pick = new Function('M', src.slice(src.indexOf('const UK ='), src.indexOf('const GEO = {}'))+'return pickCity')({ US_STATE:{ AL:'Alabama', MA:'Massachusetts' } });
+  const us = admin1 => ({country_code:'US',country:'United States',admin1}), de = {country_code:'DE',country:'Germany'}, gb = {country_code:'GB',country:'United Kingdom'};
+  assert.equal(pick([us('New York'),us('Alabama')],'AL','USA').admin1, 'Alabama');
+  assert.equal(pick([us('Maryland'),us('Massachusetts')],'MA').admin1, 'Massachusetts');
+  assert.equal(pick([us('North Dakota'),de],undefined,'Germany'), de);
+  assert.equal(pick([us('Ohio'),gb],undefined,'England'), gb);
+  assert.equal(pick([us('New York')],'AL','USA'), null);
+  assert.equal(pick([us('Texas'),{country_code:'PR'}],undefined,'Puerto Rico').country_code, 'PR');
+});
+
+test('Record page hides results from the old grader', async()=>{
+  const a = await open({ nfl:nflNow(), cfb:cfbNow(), now:TODAY });
+  const txt = await a.page.evaluate(()=>{ SEASONREC={season:2026,updated:new Date().toISOString(),leagues:{nfl:{weeks:{}},cfb:{weeks:{}}}}; renderSeasonRec(); return document.getElementById('seasonRec').textContent; });
+  assert.match(txt, /being regraded/);
+});
+
 test('Record page shows playoff and bowl rows next to regular weeks', async()=>{
-  const rec = { season:2026, updated:TODAY, leagues:{
+  const rec = { season:2026, grader:2, updated:TODAY, leagues:{
     nfl:{ weeks:{18:{complete:true,mid:'2027-01-10T18:00:00Z',calls:[]}}, post:{1:{label:'Wild Card',complete:true,mid:'2027-01-17T18:00:00Z',calls:[]}} },
     cfb:{ weeks:{}, post:{1:{label:'Bowls & CFP',complete:false,mid:'2026-12-29T19:00:00Z',from:'2026-12-15T22:30:00Z',to:'2027-01-26T00:30:00Z',calls:[]}} } } };
   const a = await open({ nfl:nflNow(), cfb:cfbNow(), now:TODAY });
