@@ -1892,6 +1892,7 @@ function fitText(ctx, t, max){ if(ctx.measureText(t).width<=max) return t;
 // (green), and the points the weather takes off shaded between. Our line is the book's
 // line minus today's penalty, so the shading is the same height all the way across.
 // Returns the start and end points for the labels.
+const SHARE_STRONG='150,115,255';      // violet: the one colour nothing else in the image uses
 function drawShareGraph(ctx, g, x, y, w, h, lw){
   const line=shareLine(g), off=g.e.market-g.e.adjusted;
   let lo=Math.min(...line)-off, hi=Math.max(...line);
@@ -1911,9 +1912,10 @@ function drawShareGraph(ctx, g, x, y, w, h, lw){
     ctx.arcTo(p[0],p[1],b[0],b[1],Math.min(lw*1.4,len(a)/2,len(b)/2)); });
   const book=steps(0), ours=steps(off);
   ctx.beginPath(); path(book,true); path([...ours].reverse(),false); ctx.closePath();
-  // a strong edge lights the band up to full green
-  const lit=g.e.penalty>=2.5, f=lit?ctx.createLinearGradient(x,0,x+w*.8,0):ctx.createLinearGradient(x,y,x+w*.35,y+h);
-  f.addColorStop(0,'rgba(84,140,255,.62)'); f.addColorStop(1,lit?'#2dd4a7':'rgba(45,212,167,.5)'); ctx.fillStyle=f; ctx.fill();
+  // a strong edge gets its own colour, fading in towards the current total
+  const lit=g.e.penalty>=2.5, f=lit?ctx.createLinearGradient(x,0,x+w,0):ctx.createLinearGradient(x,y,x+w*.35,y+h);
+  f.addColorStop(0,lit?`rgba(${SHARE_STRONG},.12)`:'rgba(84,140,255,.62)'); f.addColorStop(1,lit?`rgba(${SHARE_STRONG},.8)`:'rgba(45,212,167,.5)');
+  ctx.fillStyle=f; ctx.fill();
   ctx.lineWidth=lw; ctx.lineCap='round'; ctx.lineJoin='round';
   [[ours,'#2dd4a7','rgba(45,212,167,.3)'],[book,'#fff','rgba(255,255,255,.25)']].forEach(([P,c,halo])=>{
     ctx.beginPath(); path(P,true); ctx.strokeStyle=c; ctx.stroke();
@@ -1962,9 +1964,6 @@ async function buildShareImage(fontWait=20000){
   const rr=(x,y,w,h,r)=>{ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
     ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); };
   const strong=g=>g.e.penalty>=2.5;                          // same cut-off as the Strong tile in the app
-  const pill=(t,x,y,px,fill,color,al='left')=>{ ctx.font=`700 ${px}px Inter, system-ui, -apple-system, sans-serif`; try{ ctx.letterSpacing='0px'; }catch(e){}
-    const w=ctx.measureText(t).width+px*1.3, h=px*1.7, l=al==='right'?x-w:x;
-    rr(l,y,w,h,h/2); ctx.fillStyle=fill; ctx.fill(); txt(t, l+px*.65, y+h/2+px*.36, px, color, {wt:700}); };
   const bg=ctx.createLinearGradient(0,0,300,H);
   bg.addColorStop(0,'#163a63'); bg.addColorStop(.5,'#0d2440'); bg.addColorStop(1,'#07131f');
   ctx.fillStyle=bg; ctx.fillRect(0,0,W,H); ctx.textBaseline='alphabetic';
@@ -1983,10 +1982,7 @@ async function buildShareImage(fontWait=20000){
     const oy=e.ours[1], by=Math.min(e.book[1], oy-125);          // keep the two labels from touching
     txt('Book', 822, by-36, 29, C.txt, {wt:600}); big(g.e.market, 820, by+30, 74, C.txt, {max:R-820});
     txt('Ours', 822, oy-36, 29, C.green, {wt:600}); big(g.e.adjusted, 820, oy+30, 74, C.green, {max:R-820});
-    { // the gap, labelled the same way as the two lines it sits between
-      const bh=e.ours[1]-e.book[1], k=Math.min(1,bh/170), cy=(e.book[1]+e.ours[1])/2;
-      txt(strong(g)?'Strong edge':'Edge', 736, cy-24*k, Math.round(29*k), (strong(g)?C.ink:C.txt), {al:'right', wt:600});
-      big((g.e.market-g.e.adjusted).toFixed(1), 738, cy+42*k, Math.round(74*k), (strong(g)?C.ink:C.txt), {al:'right'}); }
+    if(strong(g)) txt('Strong', 740, (e.book[1]+e.ours[1])/2+10, 30, '#fff', {al:'right'});
     // one tile per weather factor, each with the points it takes off
     const d=shareDrivers(g), gap=16, tw=(R-PAD-gap*(d.length-1))/d.length;
     d.forEach((f,i)=>{ const x=PAD+i*(tw+gap), y=868, tx=x+(d.length>2?92:120), solo=d.length===1;
@@ -2015,8 +2011,7 @@ async function buildShareImage(fontWait=20000){
       txt(where(g), PAD, m+58, 24, C.sub, {max:LW, min:19});
       const e=drawShareGraph(ctx, g, GX, y+58, 250, h-94, 5);
       if(g.openTotal!=null) txt(`Opened ${g.openTotal}`, GX, e.open-16, 23, '#c3d3e6');
-      if(strong(g)) pill('Strong under', R, m-78, 22, C.green, C.ink, 'right');
-      else txt('Under', R, m-46, 24, C.txt, {al:'right', wt:600}); big(g.e.market, R+2, m+17, 62, C.txt, {al:'right'});
+      txt(strong(g)?'Strong under':'Under', R, m-46, 24, strong(g)?'#b7a2ff':C.txt, {al:'right', wt:600}); big(g.e.market, R+2, m+17, 62, C.txt, {al:'right'});
       txt(`ours ${g.e.adjusted}`, R, m+60, 26, C.green, {al:'right', wt:600});
     });
     if(more) txt(`+ ${more} more in the app`, PAD, H-146+6, 26, C.sub);
