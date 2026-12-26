@@ -316,7 +316,12 @@ main{padding:.4rem 1rem 3rem}
 /* why breakdown */
 .why-btn{width:100%;background:var(--panel2);border:none;border-top:1px solid var(--line);
   color:var(--mid);font-size:.72rem;font-weight:600;padding:.55rem;display:flex;
-  align-items:center;justify-content:center;gap:.35rem;margin-top:.6rem}
+  align-items:center;justify-content:center;gap:.35rem}
+.why-row{display:flex;margin-top:.6rem}
+.g-share{flex:none;width:3.2rem;min-height:2.75rem;border:none;border-top:1px solid var(--line);border-left:1px solid var(--line);background:var(--panel2);
+  color:var(--mid);cursor:pointer;display:grid;place-items:center}
+.g-share svg{width:1.15rem;height:1.15rem;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.g-share:active{color:var(--under)}
 .why-btn .cx{transition:.2s}
 .why{display:none;padding:.2rem .9rem .9rem;border-top:1px solid var(--line);background:var(--panel2)}
 .why.open{display:block}
@@ -694,9 +699,9 @@ main{padding:.4rem 1rem 3rem}
 <!-- SHARE SHEET -->
 <div class="modal" id="shareModal" onclick="if(event.target===this)closeShare()">
   <div class="sheet">
-    <h3>Share the day's unders</h3>
+    <h3>Share this image</h3>
     <p class="sh-sub" id="shareSub"></p>
-    <img id="shareImg" class="share-img" alt="The day's weather unders" hidden>
+    <img id="shareImg" class="share-img" alt="Preview of the image to share" hidden>
     <div class="sheet-btns">
       <button class="btn-clear" onclick="closeShare()">Close</button>
       <button class="btn-clear" id="shareSave" onclick="saveShare()">Save image</button>
@@ -1838,15 +1843,18 @@ function shareSlate(){
   const days = [...new Set(all.map(dayOf))].sort(), today = etDay(Date.now());
   const day = days.find(d=>d>=today) || days[0];
   const games = all.filter(g=>dayOf(g)===day).sort((a,b)=>b.e.penalty-a.e.penalty);
-  const label = new Date(games[0].kickISO).toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric',timeZone:'America/New_York'});
-  return { games, label, today: day===today };
+  return { games, label:shareDay(games[0]), today: day===today };
 }
+const shareDay = g => new Date(g.kickISO).toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric',timeZone:'America/New_York'});
+// Any real upcoming game with a book total can be shared on its own, under or not.
+const canShareGame = g => STATE.live && !STATE.loading && !!g.kickISO && g.e.hasLine && (!g.live || g.live.state==='pre');
 function updateShareBtn(){
   const {games, today} = shareSlate();
   ['shareBtn','shareBtn2'].forEach(id=>{ const b=document.getElementById(id); if(!b) return;
     b.hidden = !games.length;
     if(games.length) b.textContent = `Share ${today?"today's":'the next'} ${games.length===1?'weather under':games.length+' weather unders'} ↗`; });
   if(games.length) warmShare();
+  if(evaluated().some(canShareGame)) shareFonts();      // so a tap on a game's share icon can draw right away
 }
 // Every weather factor that moved our number, biggest first, with the points each takes
 // off. Points are in tenths and always add up to BOOK − OURS as printed.
@@ -1869,8 +1877,19 @@ const SHARE_ICONS = {
   precip:{ color:'#7fb3ff', d:['M6.8 14a4 4 0 0 1 .5-7.9 5 5 0 0 1 9.4-.9A4.4 4.4 0 0 1 17.2 14z'],
     drops:{ light:['M12.5 17.5l-1.2 3.5'], moderate:['M9.5 17.5l-1.2 3.5','M15.5 17.5l-1.2 3.5'], heavy:['M7.5 17.5l-1.2 3.5','M12.5 17.5l-1.2 3.5','M17.5 17.5l-1.2 3.5'] } },
   cold:{ color:'#a5e3ff', d:['M14.5 13.6V5.5a2.5 2.5 0 0 0-5 0v8.1a4.5 4.5 0 1 0 5 0z','M12 17.3v-4.8'], bulb:[12,17.3,1.6] },
+  calm:{ color:'#b8cade', d:['M6.8 17.5a4 4 0 0 1 .5-7.9 5 5 0 0 1 9.4-.9 4.4 4.4 0 0 1 .5 8.8z'] },
+  snow:{ color:'#e6eef8', d:['M6.8 14a4 4 0 0 1 .5-7.9 5 5 0 0 1 9.4-.9A4.4 4.4 0 0 1 17.2 14z','M8 18v.01','M12 18v.01','M16 18v.01','M10 21v.01','M14 21v.01'] },
+  roof:{ color:'#b8cade', d:['M3 19.5v-6a9 6.5 0 0 1 18 0v6z','M3 14h18','M9 14v5.5','M15 14v5.5'] },
   heat:{ color:'#ffb45c', d:['M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z','M12 2.5v2.5','M12 19v2.5','M2.5 12h2.5','M19 12h2.5','M5.3 5.3L7 7','M17 17l1.7 1.7','M5.3 18.7L7 17','M17 7l1.7-1.7'] }
 };
+// What to show when weather takes nothing off: the roof, or the conditions at kickoff.
+function shareConditions(g){
+  const w=g.weather||{};
+  if(g.roof!=='open') return { kind:'roof', label:g.roof==='retractable'?'Retractable roof':'Indoor stadium', note:'No effect' };
+  if(w.unknown || w.tempF==null) return { kind:'calm', label:'No forecast yet', note:'' };
+  const snow=w.precipType==='snow';
+  return { kind:snow?'snow':'calm', label:`${snow?'Snow, ':''}${w.tempF}°, ${w.windMph} mph wind`, note:'No effect' };
+}
 function drawWxIcon(ctx, f, x, y, size){
   const ic=SHARE_ICONS[f.kind]; ctx.save(); ctx.translate(x,y); ctx.scale(size/24,size/24);
   ctx.strokeStyle=ctx.fillStyle=ic.color; ctx.lineWidth=2; ctx.lineCap='round'; ctx.lineJoin='round';
@@ -1912,13 +1931,17 @@ function drawShareGraph(ctx, g, x, y, w, h, lw){
     const len=q=>Math.hypot(q[0]-p[0],q[1]-p[1]);
     ctx.arcTo(p[0],p[1],b[0],b[1],Math.min(lw*1.4,len(a)/2,len(b)/2)); });
   const book=steps(0), ours=steps(off);
-  ctx.beginPath(); path(book,true); path([...ours].reverse(),false); ctx.closePath();
+  ctx.beginPath(); path(book,true);
+  if(off>0) path([...ours].reverse(),false); else{ ctx.lineTo(x+w,y+h); ctx.lineTo(x,y+h); }   // no gap: shade under the book's line
+  ctx.closePath();
   // a strong edge gets its own colour, fading in towards the current total
   const lit=g.e.penalty>=2.5, f=lit?ctx.createLinearGradient(x,0,x+w,0):ctx.createLinearGradient(x,y,x+w*.35,y+h);
   f.addColorStop(0,lit?`rgba(${SHARE_STRONG},.12)`:'rgba(84,140,255,.62)'); f.addColorStop(1,lit?`rgba(${SHARE_STRONG},.8)`:'rgba(45,212,167,.5)');
-  ctx.fillStyle=f; ctx.fill();
+  if(off>0) ctx.fillStyle=f;
+  else{ const n=ctx.createLinearGradient(0,y,0,y+h); n.addColorStop(0,'rgba(132,165,210,.4)'); n.addColorStop(1,'rgba(132,165,210,0)'); ctx.fillStyle=n; }
+  ctx.fill();
   ctx.lineWidth=lw; ctx.lineCap='round'; ctx.lineJoin='round';
-  [[ours,lit?SHARE_STRONG_TXT:'#2dd4a7',lit?'rgba(183,162,255,.3)':'rgba(45,212,167,.3)'],[book,'#fff','rgba(255,255,255,.25)']].forEach(([P,c,halo])=>{
+  [[ours,lit?SHARE_STRONG_TXT:'#2dd4a7',lit?'rgba(183,162,255,.3)':'rgba(45,212,167,.3)'],[book,'#fff','rgba(255,255,255,.25)']].slice(off>0?0:1).forEach(([P,c,halo])=>{
     ctx.beginPath(); path(P,true); ctx.strokeStyle=c; ctx.stroke();
     const e=P[P.length-1];
     [[lw*3.3,halo],[lw*1.6,c]].forEach(([rad,col])=>{ ctx.fillStyle=col; ctx.beginPath(); ctx.arc(e[0],e[1],rad,0,7); ctx.fill(); }); });
@@ -1939,15 +1962,12 @@ function drawLogo(ctx, x, y, size){
 }
 // One game fills the image; two or more get a row each.
 // Colour: white for the book, green for our number and the bet.
-async function buildShareImage(fontWait=20000){
-  // Read the slate and league up front: both can change while the fonts load.
-  const {games, label} = shareSlate(), league = LEAGUE==='cfb'?'College':'NFL';
-  if(!games.length) throw new Error('no weather unders to share');
+// Drawing is synchronous, so a tap on a game's share icon can draw and share without waiting.
+function drawShareImage(games, label){
+  const league = LEAGUE==='cfb'?'College':'NFL';
   const show = games.slice(0, SHARE_MAX), more = games.length-show.length, one = games.length===1;
   const W=1080, PAD=64, R=W-PAD, TOP=300, ROW=one?0:Math.min(330, Math.max(226, Math.floor(904/show.length)));
   const H = one ? 1350 : TOP + show.length*ROW + (more?50:0) + 146;
-  try{ await Promise.race([new Promise(res=>setTimeout(res, fontWait)), Promise.all(['700 44px "Barlow Condensed"','800 80px Archivo','500 28px Inter','600 28px Inter','700 28px Inter']
-    .map(f=>document.fonts.load(f)))]); }catch(e){}
   const cv=document.createElement('canvas'); cv.width=W; cv.height=H;
   const ctx=cv.getContext('2d');
   const C={ txt:'#fff', sub:'#b8cade', green:'#2dd4a7', ink:'#062019' };
@@ -1984,22 +2004,23 @@ async function buildShareImage(fontWait=20000){
     txt(where(g), PAD, 291, 29, '#c3d3e6', {max:R-PAD, min:24});
     const e=drawShareGraph(ctx, g, -20, 390, 800, 410, 10);
     if(g.openTotal!=null) txt(`Opened ${g.openTotal}`, PAD, e.open-28, 30, C.txt, {wt:600});
-    const oy=e.ours[1], by=Math.min(e.book[1], oy-125);          // keep the two labels from touching
+    const under=g.e.lean==='under', gap0=!(g.e.market>g.e.adjusted);   // gap0: weather takes nothing off
+    const oy=e.ours[1], by=gap0 ? e.book[1] : Math.min(e.book[1], oy-125);   // keep the two labels from touching
     txt('Book', 822, by-36, 29, C.txt, {wt:600}); big(g.e.market, 820, by+30, 74, C.txt, {max:R-820});
-    txt('Ours', 822, oy-36, 29, mine(g), {wt:600}); big(g.e.adjusted, 820, oy+30, 74, mine(g), {max:R-820});
+    if(!gap0){ txt('Ours', 822, oy-36, 29, mine(g), {wt:600}); big(g.e.adjusted, 820, oy+30, 74, mine(g), {max:R-820}); }
     if(strong(g)){ const cy=(e.book[1]+e.ours[1])/2;
       txt('Strong', 738, cy+11, 32, C.txt, {al:'right', wt:600}); chevrons(738-ctx.measureText('Strong').width-50, cy-19, 38, C.txt); }
     // one tile per weather factor, each with the points it takes off
-    const d=shareDrivers(g), gap=16, tw=(R-PAD-gap*(d.length-1))/d.length;
+    const d=gap0 ? [shareConditions(g)] : shareDrivers(g), gap=16, tw=(R-PAD-gap*(d.length-1))/d.length;
     d.forEach((f,i)=>{ const x=PAD+i*(tw+gap), y=868, tx=x+(d.length>2?92:120), solo=d.length===1;
       rr(x,y,tw,132,28); ctx.fillStyle='rgba(255,255,255,.08)'; ctx.fill();
       drawWxIcon(ctx, f, x+(d.length>2?18:28), y+(d.length>2?35:30), d.length>2?62:72);
       txt(f.label, tx, y+(solo?79:58), solo?38:30, C.txt, {wt:600, max:solo?500:x+tw-tx-16, min:20});
-      if(solo) txt(`−${f.pts} points`, x+tw-34, y+79, 38, mine(g), {al:'right', wt:600});
+      if(solo) txt(f.pts?`−${f.pts} points`:f.note, x+tw-34, y+79, f.pts?38:32, f.pts?mine(g):C.sub, {al:'right', wt:600});
       else txt(`−${f.pts} points`, tx, y+98, 28, mine(g), {wt:600, max:x+tw-tx-16}); });
-    rr(PAD,1025,R-PAD,180,32); ctx.fillStyle=strong(g)?'#7c5cf0':C.green; ctx.fill();
-    const ink=strong(g)?C.txt:C.ink;
-    txt('Take the under', 112, 1130, 42, ink, {wt:600}); big(g.e.market, 970, 1158, 120, ink, {al:'right'});
+    rr(PAD,1025,R-PAD,180,32); ctx.fillStyle=!under?'rgba(255,255,255,.13)':strong(g)?'#7c5cf0':C.green; ctx.fill();
+    const ink=under&&!strong(g)?C.ink:C.txt;
+    txt(under?'Take the under':!gap0?'Edge too small to bet':d[0].note?'No weather edge':'Book total', 112, 1130, 42, ink, {wt:600}); big(g.e.market, 970, 1158, 120, ink, {al:'right'});
   } else {
     big(`${games.length} weather unders`, PAD-2, 224, 76, C.txt);
     show.forEach((g,i)=>{
@@ -2027,6 +2048,21 @@ async function buildShareImage(fontWait=20000){
   }
   txt('knappdaddy.github.io/undercast', PAD, H-58, 24, '#a9bdd3');
   txt('For entertainment only · 21+', R, H-58, 24, '#a9bdd3', {al:'right'});
+  return cv;
+}
+let SHARE_FONTS=false, SHARE_FONTS_P=null;                  // SHARE_FONTS: loaded, safe to draw
+function shareFonts(){
+  return SHARE_FONTS_P ||= Promise.all(['700 44px "Barlow Condensed"','800 80px Archivo','500 28px Inter','600 28px Inter']
+    .map(f=>document.fonts.load(f))).then(()=>{ SHARE_FONTS=true; }, ()=>{ SHARE_FONTS_P=null; });
+}
+const fontsWithin = ms => Promise.race([shareFonts(), new Promise(res=>setTimeout(res, ms))]);
+async function buildShareImage(fontWait=20000){
+  const {games, label} = shareSlate();
+  if(!games.length) throw new Error('no weather unders to share');
+  const lg=LEAGUE;
+  if(!SHARE_FONTS) await fontsWithin(fontWait);
+  if(LEAGUE!==lg) throw new Error('the league changed, try again');
+  const cv=drawShareImage(games, label);
   return await new Promise((res,rej)=>cv.toBlob(b=>b?res(b):rej(new Error('image export failed')), 'image/png'));
 }
 // Build the image ahead of time so a tap can open the share sheet right away
@@ -2048,14 +2084,31 @@ async function quickShare(){
   SHARE_BUSY = true;
   try{
     const blob = SHARE_READY && SHARE_READY.key===shareKey() ? SHARE_READY.blob : await buildShareImage(1500);
-    const f = new File([blob], 'undercast-unders.png', {type:'image/png'});
-    if(navigator.canShare && navigator.canShare({files:[f]})){
-      try{ await navigator.share({files:[f]}); return; }
-      catch(e){ if(e && e.name==='AbortError') return; }    // cancelled: done; blocked: fall through to the preview
-    }
-    openShare(blob);
+    await deliverShare(blob);
   }catch(e){ openShare(null, e); }
   finally{ SHARE_BUSY = false; }
+}
+// One game from its card. Nothing is awaited before the share sheet once the fonts are in.
+async function shareGame(id){
+  if(SHARE_BUSY) return;
+  const find = () => evaluated().find(g=>g.id===id && canShareGame(g));
+  if(!find()) return;
+  SHARE_BUSY = true;
+  try{
+    if(!SHARE_FONTS) await fontsWithin(1500);
+    const g=find(); if(!g) throw new Error('this game just changed, try again');
+    const bin=atob(drawShareImage([g], shareDay(g)).toDataURL('image/png').split(',')[1]);
+    await deliverShare(new Blob([Uint8Array.from(bin, c=>c.charCodeAt(0))], {type:'image/png'}));
+  }catch(e){ openShare(null, e); }
+  finally{ SHARE_BUSY = false; }
+}
+async function deliverShare(blob){
+  const f = new File([blob], 'undercast.png', {type:'image/png'});
+  if(navigator.canShare && navigator.canShare({files:[f]})){
+    try{ await navigator.share({files:[f]}); return; }
+    catch(e){ if(e && e.name==='AbortError') return; }      // cancelled: done; blocked: fall through to the preview
+  }
+  openShare(blob);
 }
 let SHARE_BLOB=null, SHARE_URL=null;
 function openShare(blob, err){
@@ -2064,7 +2117,7 @@ function openShare(blob, err){
   if(SHARE_URL) URL.revokeObjectURL(SHARE_URL);
   SHARE_URL = blob ? URL.createObjectURL(blob) : null;
   const canShare = !!(blob && navigator.canShare
-    && navigator.canShare({files:[new File([blob], 'undercast-unders.png', {type:'image/png'})]}));
+    && navigator.canShare({files:[new File([blob], 'undercast.png', {type:'image/png'})]}));
   if(blob) el('shareImg').src = SHARE_URL;
   el('shareImg').hidden = el('shareSave').hidden = !blob;
   el('shareGo').hidden = !canShare;
@@ -2075,12 +2128,12 @@ function openShare(blob, err){
 }
 async function sendShare(){
   if(!SHARE_BLOB) return;
-  const f = new File([SHARE_BLOB], 'undercast-unders.png', {type:'image/png'});
-  try{ await navigator.share({files:[f], title:'UnderCast weather unders'}); }catch(e){ /* cancelled */ }
+  const f = new File([SHARE_BLOB], 'undercast.png', {type:'image/png'});
+  try{ await navigator.share({files:[f], title:'UnderCast'}); }catch(e){ /* cancelled */ }
 }
 function saveShare(){
   if(!SHARE_URL) return;
-  const a=document.createElement('a'); a.href=SHARE_URL; a.download='undercast-unders.png';
+  const a=document.createElement('a'); a.href=SHARE_URL; a.download='undercast.png';
   document.body.appendChild(a); a.click(); a.remove();
 }
 function closeShare(){ document.getElementById('shareModal').classList.remove('open'); }
@@ -2287,8 +2340,10 @@ function gameCard(g){
     ${liveWxTrend(g)}
     ${gradeStrip(g)}
     ${totalTrend(g)}
-    <button class="why-btn" onclick="toggleWhy('${g.id}',this)">
+    <div class="why-row"><button class="why-btn" onclick="toggleWhy('${g.id}',this)">
       ${e.penalty>0?`Weather edge −${e.penalty} pts`:'No weather edge'} · Why <span class="cx">▾</span></button>
+      ${canShareGame(g)?`<button class="g-share" onclick="shareGame('${g.id}')" aria-label="Share ${g.awayAb} at ${g.homeAb}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3.5M8 7l4-4 4 4M7 10.5H5.5v10h13v-10H17"/></svg></button>`:''}</div>
     ${whyHTML(g)}
   </div>`;
 }
