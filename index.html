@@ -1848,12 +1848,35 @@ function updateShareBtn(){
     if(games.length) b.textContent = `Share ${today?"today's":'the next'} ${games.length===1?'weather under':games.length+' weather unders'} ↗`; });
   if(games.length) warmShare();
 }
-// Every weather factor that moved our number, biggest first.
+// Every weather factor that moved our number, biggest first, with the points each takes
+// off. Points are in tenths and always add up to BOOK − OURS as printed.
 function shareDrivers(g){
-  const w=g.weather||{}, c=g.e.comps||{};
+  const w=g.weather||{}, f=g.e.feelsF;
   const lab = { precip:`${w.precipIntensity} ${w.precipType}`, wind:`${w.windMph} mph wind`,
-    cold:`${g.e.feelsF}° ${g.e.chillApplied?'wind chill':'cold'}`, heat:`${w.tempF}° heat` };
-  return Object.entries(c).filter(([,v])=>v>0).sort((x,y)=>y[1]-x[1]).map(([k])=>lab[k]);
+    cold:`${f}° ${g.e.chillApplied?'wind chill':'cold'}`, heat:`${w.tempF}° heat` };
+  const short = { precip:lab.precip, wind:`${w.windMph} mph`, cold:`${f}°`, heat:`${w.tempF}°` };
+  const cap = t => t.charAt(0).toUpperCase()+t.slice(1);
+  const d = Object.entries(g.e.comps||{}).filter(([,v])=>v>0).sort((x,y)=>y[1]-x[1])
+    .map(([k,v])=>({ kind:k, level:w.precipIntensity, label:cap(lab[k]), short:cap(short[k]), tenths:Math.floor(v*10+1e-6), rest:(v*10+1e-6)%1 }));
+  let left = Math.round((g.e.market-g.e.adjusted)*10) - d.reduce((n,x)=>n+x.tenths,0);
+  [...d].sort((x,y)=>y.rest-x.rest).forEach(x=>{ if(left>0){ x.tenths++; left--; } });
+  return d.map(({kind,level,label,short,tenths})=>({kind,level,label,short,pts:(tenths/10).toFixed(1)}));
+}
+// Weather icons on a 24-unit grid, drawn in the same line style as the app's mark.
+// Rain shows one, two or three drops for light, moderate and heavy.
+const SHARE_ICONS = {
+  wind:{ color:'#e6eef8', d:['M3 8.5h10.5a2.75 2.75 0 1 0-2.75-2.75','M3 12.5h15.25a2.75 2.75 0 1 1-2.75 2.75','M3 16.5h7.25a2.4 2.4 0 1 1-2.4 2.4'] },
+  precip:{ color:'#7fb3ff', d:['M6.8 14a4 4 0 0 1 .5-7.9 5 5 0 0 1 9.4-.9A4.4 4.4 0 0 1 17.2 14z'],
+    drops:{ light:['M12.5 17.5l-1.2 3.5'], moderate:['M9.5 17.5l-1.2 3.5','M15.5 17.5l-1.2 3.5'], heavy:['M7.5 17.5l-1.2 3.5','M12.5 17.5l-1.2 3.5','M17.5 17.5l-1.2 3.5'] } },
+  cold:{ color:'#a5e3ff', d:['M14.5 13.6V5.5a2.5 2.5 0 0 0-5 0v8.1a4.5 4.5 0 1 0 5 0z','M12 17.3v-4.8'], bulb:[12,17.3,1.6] },
+  heat:{ color:'#ffb45c', d:['M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0z','M12 2.5v2.5','M12 19v2.5','M2.5 12h2.5','M19 12h2.5','M5.3 5.3L7 7','M17 17l1.7 1.7','M5.3 18.7L7 17','M17 7l1.7-1.7'] }
+};
+function drawWxIcon(ctx, f, x, y, size){
+  const ic=SHARE_ICONS[f.kind]; ctx.save(); ctx.translate(x,y); ctx.scale(size/24,size/24);
+  ctx.strokeStyle=ctx.fillStyle=ic.color; ctx.lineWidth=2; ctx.lineCap='round'; ctx.lineJoin='round';
+  [...ic.d, ...(ic.drops ? ic.drops[f.level]||ic.drops.light : [])].forEach(d=>ctx.stroke(new Path2D(d)));
+  if(ic.bulb){ ctx.beginPath(); ctx.arc(...ic.bulb,0,7); ctx.fill(); }
+  ctx.restore();
 }
 // The book's total from open to now, one entry per move: ESPN's opener, then the
 // moves this browser saw, then the current total. Always at least two entries.
@@ -1933,7 +1956,8 @@ async function buildShareImage(fontWait=20000){
   const vs=g=>g.neutral?'vs':'at';
   const clock=g=>g.timeTBD ? 'Time TBD' : new Date(g.kickISO).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/New_York'})+' ET';
   const where=g=>[clock(g), g.venue||g.city].filter(Boolean).join(' · ');
-  const cap=t=>t.charAt(0).toUpperCase()+t.slice(1);
+  const rr=(x,y,w,h,r)=>{ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r);
+    ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); };
   const bg=ctx.createLinearGradient(0,0,300,H);
   bg.addColorStop(0,'#163a63'); bg.addColorStop(.5,'#0d2440'); bg.addColorStop(1,'#07131f');
   ctx.fillStyle=bg; ctx.fillRect(0,0,W,H); ctx.textBaseline='alphabetic';
@@ -1947,16 +1971,20 @@ async function buildShareImage(fontWait=20000){
     const g=show[0], names=`${g.awayShort||g.awayAb} ${vs(g)} ${g.homeShort||g.homeAb}`;
     big(width(names,58)<=R-PAD ? names : `${g.awayAb} ${vs(g)} ${g.homeAb}`, PAD, 232, 86, C.txt, {max:R-PAD, min:40});
     txt(where(g), PAD, 291, 29, '#c3d3e6', {max:R-PAD, min:24});
-    const e=drawShareGraph(ctx, g, -20, 400, 800, 470, 10);
+    const e=drawShareGraph(ctx, g, -20, 390, 800, 410, 10);
     if(g.openTotal!=null) txt(`Opened ${g.openTotal}`, PAD, e.open-28, 30, C.txt, {wt:600});
     const oy=e.ours[1], by=Math.min(e.book[1], oy-125);          // keep the two labels from touching
     txt('Book', 822, by-36, 29, C.txt, {wt:600}); big(g.e.market, 820, by+30, 74, C.txt, {max:R-820});
     txt('Ours', 822, oy-36, 29, C.green, {wt:600}); big(g.e.adjusted, 820, oy+30, 74, C.green, {max:R-820});
-    const d=shareDrivers(g), list=d.length>1 ? d.slice(0,-1).join(', ')+' and '+d[d.length-1] : d[0];
-    txt(`${cap(list)} take${d.length>1?'':'s'} off ${(g.e.market-g.e.adjusted).toFixed(1)} points`, PAD, 965, 38, C.txt, {wt:600, max:R-PAD, min:26});
-    ctx.beginPath(); const [x,y,w,h,r]=[PAD,1025,R-PAD,180,32];
-    ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r);
-    ctx.fillStyle=C.green; ctx.fill();
+    // one tile per weather factor, each with the points it takes off
+    const d=shareDrivers(g), gap=16, tw=(R-PAD-gap*(d.length-1))/d.length;
+    d.forEach((f,i)=>{ const x=PAD+i*(tw+gap), y=868, tx=x+(d.length>2?92:120), solo=d.length===1;
+      rr(x,y,tw,132,28); ctx.fillStyle='rgba(255,255,255,.08)'; ctx.fill();
+      drawWxIcon(ctx, f, x+(d.length>2?18:28), y+(d.length>2?35:30), d.length>2?62:72);
+      txt(f.label, tx, y+(solo?79:58), solo?38:30, C.txt, {wt:600, max:solo?500:x+tw-tx-16, min:20});
+      if(solo) txt(`−${f.pts} points`, x+tw-34, y+79, 38, C.green, {al:'right', wt:600});
+      else txt(`−${f.pts} points`, tx, y+98, 28, C.green, {wt:600, max:x+tw-tx-16}); });
+    rr(PAD,1025,R-PAD,180,32); ctx.fillStyle=C.green; ctx.fill();
     txt('Take the under', 112, 1130, 42, C.ink, {wt:600}); big(g.e.market, 970, 1158, 120, C.ink, {al:'right'});
   } else {
     big(`${games.length} weather unders`, PAD-2, 224, 76, C.txt);
@@ -1964,7 +1992,15 @@ async function buildShareImage(fontWait=20000){
       const y=TOP+i*ROW, h=ROW-14, m=y+h/2, GX=530, LW=GX-PAD-24;   // m = the row's middle
       ctx.fillStyle = i%2 ? 'rgba(255,255,255,.03)' : 'rgba(255,255,255,.065)'; ctx.fillRect(0,y,W,h);
       big(`${g.awayAb} ${vs(g)} ${g.homeAb}`, PAD, m-28, 46, C.txt, {max:LW, min:20});
-      txt(cap(shareDrivers(g).slice(0,2).join(', ')), PAD, m+20, 28, C.txt, {wt:600, max:LW, min:20});
+      // weather: icon and value for each factor on one line, scaled down together if it's long
+      const d=shareDrivers(g); let k=1;
+      const at=(f,x,paint)=>{ const px=Math.floor(26*k), ic=Math.round(36*k);
+        ctx.font=`600 ${px}px Inter, system-ui, -apple-system, sans-serif`; try{ ctx.letterSpacing='0px'; }catch(e){}
+        const w=ctx.measureText(f.short).width;
+        if(paint){ drawWxIcon(ctx, f, x, m+11-ic/2, ic); txt(f.short, x+ic+9*k, m+20, px, C.txt, {wt:600}); }
+        return x+ic+9*k+w+22*k; };
+      const full=d.reduce((x,f)=>at(f,x,false),0)-22; if(full>LW) k=LW/full;
+      d.reduce((x,f)=>at(f,x,true),PAD);
       txt(where(g), PAD, m+58, 24, C.sub, {max:LW, min:19});
       const e=drawShareGraph(ctx, g, GX, y+58, 250, h-94, 5);
       if(g.openTotal!=null) txt(`Opened ${g.openTotal}`, GX, e.open-16, 23, '#c3d3e6');
@@ -1983,7 +2019,7 @@ let SHARE_READY=null, SHARE_WARM_T=null, SHARE_BUSY=false;
 // Changes only when the picture would. The 5-minute history heartbeat repeats the
 // same numbers, so key on line moves; otherwise each heartbeat would discard a good image.
 function shareKey(){ const {games,label}=shareSlate();
-  return LEAGUE+'|'+label+'|'+games.map(g=>[g.id,g.kick,g.book,g.e.market,g.e.adjusted,shareDrivers(g),shareLine(g)].join(':')).join(','); }
+  return LEAGUE+'|'+label+'|'+games.map(g=>[g.id,g.kick,g.book,g.e.market,g.e.adjusted,JSON.stringify(shareDrivers(g)),shareLine(g)].join(':')).join(','); }
 function warmShare(){
   clearTimeout(SHARE_WARM_T);
   SHARE_WARM_T = setTimeout(async()=>{ const key=shareKey();
