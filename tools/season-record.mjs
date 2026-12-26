@@ -82,6 +82,7 @@ function pickCity(results, state, country){
     const full = state==='DC' ? 'District of Columbia' : M.US_STATE[state];
     return results.find(r=>r.country_code==='US' && r.admin1===full) || null;
   }
+  if(c==='puerto rico') return results.find(r=>r.country_code==='PR') || null;   // the geocoder gives it no country name
   const want = UK.includes(c) ? 'united kingdom' : c;
   return results.find(r=>(r.country||'').toLowerCase()===want) || null;
 }
@@ -120,18 +121,33 @@ function runsBefore(kickT, lead){
 function nearest(H, t){ let bi=-1, bd=Infinity;
   (H.time||[]).forEach((x,i)=>{ const d=Math.abs(Date.parse(x+(x.endsWith('Z')?'':'Z'))-t); if(d<bd){ bd=d; bi=i; } });
   return bd<=90*60e3 ? bi : -1; }
-async function kickoffWx(g){
-  for(const { model, lead, label } of SOURCES){
-    for(const run of runsBefore(g.kickT, lead)){
-      let d;
-      try{ d = await getJSON(`https://single-runs-api.open-meteo.com/v1/forecast?latitude=${g.lat}&longitude=${g.lon}&run=${run}&models=${model}&forecast_days=3&hourly=${HOURLY}&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=UTC`, 8); }
-      catch(e){ if(e.status===400 || e.status===404) continue; throw e; }     // run or place not covered; an outage stops the job
-      const H = d.hourly || {}, bi = nearest(H, g.kickT);
-      if(bi<0 || H.wind_speed_10m?.[bi]==null || H.temperature_2m?.[bi]==null || H.precipitation?.[bi]==null) continue;
-      return Object.assign(M.forecastWx(H, bi), { src:label, run:run+'Z' });
+// One request covers up to 40 venues that share a run. A 400/404 means the run or a place
+// isn't covered: retry the places one by one. Any other failure is an outage and stops the job.
+async function hourlyFor(games, run, model){
+  const url = `https://single-runs-api.open-meteo.com/v1/forecast?latitude=${games.map(g=>g.lat)}&longitude=${games.map(g=>g.lon)}`
+    + `&run=${run}&models=${model}&forecast_days=3&hourly=${HOURLY}&temperature_unit=fahrenheit&wind_speed_unit=mph&timezone=UTC`;
+  try{ const d = [].concat(await getJSON(url, 8));
+    if(d.length!==games.length) throw new Error(`asked for ${games.length} places, got ${d.length}`);
+    return d.map(x=>x.hourly || {}); }
+  catch(e){ if(e.status!==400 && e.status!==404) throw e; }
+  if(games.length===1) return [{}];
+  const out = []; for(const g of games) out.push(...await hourlyFor([g], run, model)); return out;
+}
+// The kickoff forecast for each game, in order; null when nothing covers it.
+async function kickoffWx(games){
+  const res = new Array(games.length).fill(null);
+  for(const { model, lead, label } of SOURCES) for(const step of [0,1,2,3]){
+    const byRun = {};
+    games.forEach((g,i)=>{ if(!res[i]) (byRun[runsBefore(g.kickT, lead)[step]] ||= []).push(i); });
+    for(const [run, all] of Object.entries(byRun)) for(let k=0; k<all.length; k+=40){
+      const ix = all.slice(k, k+40), Hs = await hourlyFor(ix.map(i=>games[i]), run, model);
+      ix.forEach((i,n)=>{ const H = Hs[n], bi = nearest(H, games[i].kickT);
+        if(bi<0 || H.wind_speed_10m?.[bi]==null || H.temperature_2m?.[bi]==null || H.precipitation?.[bi]==null) return;
+        res[i] = Object.assign(M.forecastWx(H, bi), { src:label, run:run+'Z' }); });
+      await sleep(150);
     }
   }
-  return null;
+  return res;
 }
 
 /* ---- the total at kickoff for a FINISHED game ----
@@ -241,8 +257,7 @@ async function gradeWeek(league, week, type=2, endISO=null){
   for(const {league, wk, W, post} of pending){
       const outdoor = W.games.filter(g=>g.roof==='open' && g.lat!=null && g.line!=null);
       const calls = []; let graded = 0, noWx = 0;
-      const wxs = new Array(outdoor.length); let next = 0;
-      await Promise.all(Array.from({length:4}, async()=>{ while(next<outdoor.length){ const i = next++; wxs[i] = await kickoffWx(outdoor[i]); } }));
+      const wxs = await kickoffWx(outdoor);
       for(const [i, g] of outdoor.entries()){
           const wx = wxs[i];
           if(!wx){ noWx++; continue; }

@@ -187,7 +187,8 @@ test('season-record: grades playoffs and bowls apart, freezes them, leaves froze
       else { console.log('WX', u.host, q.get('run'));
         const s = RealDate.parse(q.get('run')+'Z'), n = 72, f = v=>Array(n).fill(v);
         b = {hourly:{time:Array.from({length:n},(_,i)=>new RealDate(s+i*36e5).toISOString().slice(0,16)), temperature_2m:f(45), precipitation:f(0),
-          precipitation_probability:f(0), weather_code:f(1), wind_speed_10m:f(25), wind_gusts_10m:f(33), relative_humidity_2m:f(50)}}; }
+          precipitation_probability:f(0), weather_code:f(1), wind_speed_10m:f(25), wind_gusts_10m:f(33), relative_humidity_2m:f(50)}};
+        const k = q.get('latitude').split(',').length; if(k>1) b = Array(k).fill(b); }
       return { ok:true, json:async()=>b, text:async()=>'' }; };`);
   const run = (NOW, NFLWK) => execFileSync(process.execPath, ['--import', pathToFileURL(path.join(dir,'mock.mjs')).href, path.join(dir,'tools/season-record.mjs'), '2025'],
     { env:{...process.env, NOW, NFLWK}, encoding:'utf8' });
@@ -224,6 +225,7 @@ test('season-record: a venue only matches a city in its own state or country', (
   assert.equal(pick([us('North Dakota'),de],undefined,'Germany'), de);
   assert.equal(pick([us('Ohio'),gb],undefined,'England'), gb);
   assert.equal(pick([us('New York')],'AL','USA'), null);
+  assert.equal(pick([us('Texas'),{country_code:'PR'}],undefined,'Puerto Rico').country_code, 'PR');
 });
 
 test('Record page hides results from the old grader', async()=>{
