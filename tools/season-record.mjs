@@ -63,11 +63,12 @@ const M = new Function(
 async function getJSON(url, tries=4){
   for(let a=0; ; a++){
     let err, retry = true;
-    try{ const r = await fetch(url); if(r.ok) return await r.json();
+    try{ const r = await fetch(url, { signal:AbortSignal.timeout(30e3) }); if(r.ok) return await r.json();   // never hang the job
       err = new Error(`HTTP ${r.status} ${url.slice(0,90)}`); err.status = r.status;
       retry = r.status===429 || r.status>=500;
     }catch(e){ err = e; }
     if(!retry || a>=tries-1) throw err;
+    if(process.env.DEBUG) console.log(`  [debug retry ${a+1}] ${err.message} · ${new URL(url).host}`);
     await sleep(800*(a+1)*(a+1));
   }
 }
