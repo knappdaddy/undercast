@@ -1,7 +1,7 @@
 {
  "season": 2026,
  "grader": 2,
- "updated": "2026-12-26T01:32:40.117Z",
+ "updated": "2026-12-26T16:39:32.479Z",
  "method": "The last forecast run published before kickoff (Open-Meteo Single Runs, NOAA NBM; GFS where NBM does not reach) run through the app model; graded vs the pregame total (ESPN; nflverse closing total as an NFL fallback). Penalty >= 1.5 = UNDER call, >= 2.5 = strong. Complete weeks are frozen.",
  "leagues": {
   "nfl": {
@@ -525,9 +525,9 @@
     "16": {
      "complete": false,
      "mid": "2026-12-27T18:00:00.000Z",
-     "games": 3,
-     "outdoor": 3,
-     "graded": 3,
+     "games": 4,
+     "outdoor": 4,
+     "graded": 4,
      "noWx": 0,
      "noLine": 0,
      "noPlace": 0,
